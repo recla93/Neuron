@@ -236,13 +236,30 @@ def test_a_handoff_retires_the_previous_one_and_opens_the_next_session(tmp_path,
     call("store_turn", {"facts": [{"kind": "progress", "text": "Handoff A: bench pending.", "concepts": ["handoff"]}]})
     a = next(i for i, f in g.facts.items() if f["text"].startswith("Handoff A"))
     out = call("store_turn", {"facts": [{"kind": "progress", "text": "Handoff B: bench done, release not ready.",
-                                         "concepts": ["handoff", "release"]}]})
+                                         "concepts": ["handoff", "release"], "supersedes": a}]})
     b = next(i for i, f in g.facts.items() if f["text"].startswith("Handoff B"))
     assert g.facts[a]["status"] == "superseded" and f"retires handoff #{a}" in out, out
     call("store_turn", {"facts": [{"kind": "progress", "text": "Small step after the handoff.", "concepts": ["misc"]}]})
     last = call("pre_turn", {"topic": "ciao", "profile": True}).split("last: ", 1)[1]
     assert last.startswith("[progress] Handoff B"), last
     assert "Small step after the handoff." in last and "Handoff A" not in last, last
+
+
+def test_a_handoff_concept_without_the_current_id_does_not_retire_it(tmp_path, monkeypatch):
+    """2026-12-01: a progress fact that merely talked about the handoff carried
+    the concept and retired the real one (19/11, 01/12). Compare-and-set: only a
+    fact naming the current handoff in supersedes replaces it."""
+    g, call = _setup(tmp_path, monkeypatch, {})
+    call("store_turn", {"facts": [{"kind": "progress", "text": "Handoff A: bench pending.", "concepts": ["handoff"]}]})
+    a = next(i for i, f in g.facts.items() if f["text"].startswith("Handoff A"))   # the first one needs no id
+    assert S.HANDOFF in g.facts[a]["concepts"]
+    out = call("store_turn", {"facts": [{"kind": "progress", "text": "Usage test: the opener read the handoff.",
+                                         "concepts": ["handoff", "test"]}]})
+    t = next(i for i, f in g.facts.items() if f["text"].startswith("Usage test"))
+    assert g.facts[a]["status"] == "active" and "retires handoff" not in out, out
+    assert S.HANDOFF not in g.facts[t]["concepts"] and "plain progress" in out and f"#{a}" in out, out
+    last = call("pre_turn", {"topic": "ciao", "profile": True}).split("last: ", 1)[1]
+    assert last.startswith("[progress] Handoff A"), last
 
 
 def test_a_decision_newer_than_every_progress_opens_the_session(tmp_path, monkeypatch):

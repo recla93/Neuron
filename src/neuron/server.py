@@ -679,7 +679,7 @@ def _all_tools() -> list[Tool]:
                             "properties": {
                                 "kind": {"type": "string",   # literal: tests read the schema from source; = models.FACT_KINDS
                                          "enum": ["progress", "decision", "fix", "fact", "idea", "user", "habit", "procedure", "pending"],
-                                         "description": "progress | decision | fix | fact | idea | user (who the user is, what they want) | habit (how they work) | procedure (steps of a task, in order, proven by an outcome) | pending (a thing left to do: shown at every session start, in the order stored, until a fact closes it with supersedes=<its id>; concept 'blocker' puts it first)"},
+                                         "description": "progress | decision | fix | fact | idea | user (who the user is, what they want) | habit (how they work) | procedure (steps of a task, in order, proven by an outcome) | pending (a thing left to do: shown at every session start, in the order stored, until a fact closes it with supersedes=<its id>; concept 'blocker' puts it first). A progress fact on concept 'handoff' is the note sessions open with; a new one passes supersedes=<the current handoff's id>, else it is stored as plain progress"},
                                 "text": {"type": "string",
                                          "description": f"One sentence with its why, ideally under {EPISODE_MAX_CHARS} chars. "
                                                         "ENGLISH ONLY, whatever the chat language: the memory's pivot language."},
@@ -1804,12 +1804,23 @@ async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
             _fact_notes.append(f"supersedes '{rep['supersedes_unknown']}': no active fact with that id")
         if g_kind == "progress" and HANDOFF in g.facts[rep["id"]]["concepts"] and not rep.get("duplicate"):
             # One handoff is the current state: a new one retires the others,
-            # so "where we stopped" never reads an old one (2026-11-18).
+            # so "where we stopped" never reads an old one (2026-11-18). But only
+            # when it names the current one in `supersedes` (compare-and-set):
+            # the concept alone is a free label, and a progress fact that merely
+            # talked about a handoff retired the real one twice (19/11, 01/12).
             olds = [o["id"] for o in g.facts.values() if o["kind"] == "progress" and o["status"] == "active"
                     and HANDOFF in o["concepts"] and o["id"] != rep["id"]]
-            done = [o for o in olds if g.retire(o, rep["id"], mark=False)]
-            if done:
+            sup = g.facts.get(rep.get("superseded") or "")
+            if sup and sup["kind"] == "progress" and HANDOFF in sup["concepts"]:
+                done = [rep["superseded"]] + [o for o in olds if g.retire(o, rep["id"], mark=False)]
                 _fact_report[-1] += f", retires handoff {' '.join('#' + o for o in done)}"
+            elif olds:
+                nf = g.facts[rep["id"]]
+                nf["concepts"].remove(HANDOFF)
+                g._new_concepts.discard((rep["id"], HANDOFF))
+                g.episodes[HANDOFF] = [e for e in g.episodes.get(HANDOFF, []) if e["id"] != rep["id"]]
+                _fact_notes.append(f"#{rep['id']} stored as plain progress, not a handoff: a new handoff "
+                                   f"passes supersedes=<the current one, {' '.join('#' + o for o in olds)}>")
         if f.get("link"):
             why = tg.add_fact_link(rep["id"], f["link"].get("to", ""), str(f["link"].get("type", "")))
             _fact_report[-1] += (f", {f['link'].get('type')} #{str(f['link'].get('to', '')).lstrip('#')}"
