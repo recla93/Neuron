@@ -245,6 +245,27 @@ def test_a_handoff_retires_the_previous_one_and_opens_the_next_session(tmp_path,
     assert "Small step after the handoff." in last and "Handoff A" not in last, last
 
 
+def test_a_decision_newer_than_every_progress_opens_the_session(tmp_path, monkeypatch):
+    """2026-12-01: "teaser dropped, next APRM" was a decision; progress alone
+    opened the next session on the stale music step. Added first, not in place
+    of a progress; an older decision stays out."""
+    g, call = _setup(tmp_path, monkeypatch, {})
+    old_dec = g.add_fact("decision", "Old threshold 0.90.", ["dedup"], 1)
+    music = g.add_fact("progress", "Teaser music: Verdi Dies irae.", ["music"], 2)
+    drop = g.add_fact("decision", "Teaser music dropped; next topic APRM.", ["teaser"], 3)
+    for f, day in ((old_dec, 28), (music, 29), (drop, 30)):
+        g.facts[f["id"]]["created_at"] = f"2026-11-{day}T10:00:00"
+    last = call("pre_turn", {"topic": "dove eravamo?", "profile": True}).split("last: ", 1)[1]
+    assert last.startswith(f"[decision] Teaser music dropped; next topic APRM. #{drop['id']}"), last
+    stop = last.split(" | facts:", 1)[0]          # the last: part, not the recall after it
+    assert f"#{music['id']}" in stop and "Old threshold" not in stop, last
+
+    later = g.add_fact("progress", "APRM design started.", ["aprm"], 4)
+    g.facts[later["id"]]["created_at"] = "2026-12-01T10:00:00"
+    last = call("pre_turn", {"topic": "dove eravamo?", "profile": True}).split("last: ", 1)[1]
+    assert last.startswith("[progress] APRM design started."), last   # a newer progress wins
+
+
 def test_profile_respects_its_cap_and_is_not_repeated_as_a_fact(tmp_path, monkeypatch):
     g, call = _setup(tmp_path, monkeypatch, {"commit": [1.0, 0.0, 0.0]})
     import neuron.server as _srv

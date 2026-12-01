@@ -2200,7 +2200,16 @@ def _last_stop(g, message: str, exclude=frozenset()) -> list:
     recent = [f for f in active[:LAST_STOP_WINDOW] if f not in hand]
     words = _search._words(message or "")
     named = [f for f in recent if any(_search._names_whole(c, words) for c in f["concepts"])]
-    return (hand + named + [f for f in recent if f not in named])[:LAST_STOP_N]
+    shown = (hand + named + [f for f in recent if f not in named])[:LAST_STOP_N]
+    # A change of course is often stored as a decision ("teaser dropped, next
+    # APRM", 2026-12-01): progress alone opened the next session on the stale
+    # music step. A decision newer than every progress goes first, added, never
+    # in place of one. Measured on 33 real openers: fires 6, 4 useful.
+    dec = max((f for f in g.facts.values() if f["status"] == "active" and f["kind"] == "decision"
+               and f["id"] not in exclude), key=lambda f: f["created_at"], default=None)
+    if dec and active and dec["created_at"] > active[0]["created_at"]:
+        shown.insert(0, dec)
+    return shown
 
 
 # Who the user is and how they work, valid in every project: one graph shared by
