@@ -1,5 +1,16 @@
 # Changelog — Neuron
 
+## Unreleased
+- **A decision newer than every progress opens the session.** "Teaser
+  dropped, next APRM" was a decision, and the session opener showed only
+  progress facts, so it started from an older state.
+- **A handoff retires the current one only when it names it.** The `handoff`
+  concept alone was a free label: a progress fact that merely talked about
+  the handoff retired the real one, twice. A new handoff now passes
+  `supersedes=<the current handoff's id>` (compare-and-set); without it the
+  concept is dropped, the fact is stored as plain progress, and the store
+  result says so. The first handoff needs no id.
+
 ## 7.0.0 (2026-11-27)
 - **Another project's concept is offered when the message names it, or is
   closer to it than an acknowledgement.** Short concept names attract any
