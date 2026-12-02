@@ -23,19 +23,19 @@ def test_consolidate_tool_merges_active_graph():
 
     g = srv._g.get()
     g.nodes.clear(); g.links.clear(); g._rebuild_node_map()
-    g.add_node(Node(keyword="spring", turn=1, topic="t", domain="backend", sentiment="neutral", salience=3))
-    g.add_node(Node(keyword="spring-boot", turn=1, topic="t", domain="backend", sentiment="neutral", salience=5))
-    g.get_node("spring").vector = _vec(srv, 0)
-    g.get_node("spring-boot").vector = _vec(srv, 0)   # identici -> cos 1.0
+    g.add_node(Node(keyword="migration", turn=1, topic="t", domain="backend", sentiment="neutral", salience=3))
+    g.add_node(Node(keyword="migrazione", turn=1, topic="t", domain="backend", sentiment="neutral", salience=5))
+    g.get_node("migration").vector = _vec(srv, 0)
+    g.get_node("migrazione").vector = _vec(srv, 0)   # identici -> cos 1.0
 
     orig_save = srv._g.save
     srv._g.save = lambda *a, **k: None
     try:
         out = asyncio.run(srv.call_tool("consolidate", {}))
         data = json.loads(out[0].text)
-        assert any(m["kept"] == "spring" for m in data["merged"])
-        assert g.get_node("spring-boot") is None
-        assert g.get_node("spring").salience == 8
+        assert any(m["kept"] == "migration" for m in data["merged"])
+        assert g.get_node("migrazione") is None
+        assert g.get_node("migration").salience == 8
     finally:
         srv._g.save = orig_save
 

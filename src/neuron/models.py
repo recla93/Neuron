@@ -149,7 +149,29 @@ VECTOR_DIM               = (int(_dim_env) if _dim_env.isdigit() and int(_dim_env
 from neuron.config import knob_value as _knob_value   # noqa: E402
 MAX_NODES                = _knob_value("max_nodes")
 # Consolidation (E1.2): merge near-duplicate nodes
-CONSOLIDATE_SIM_THRESHOLD = 0.85   # cosine similarity above which nodes merge
+# Cosine above which consolidate merges two concepts. Measured 2026-12-02 on the
+# live graymatter graph (1216 concepts, every pair >= 0.90 read by hand): a merge
+# was right 21/25 at >= 0.95, 24/48 at 0.90-0.95, 2/12 sampled at 0.85-0.90, so
+# 0.85 merged ~5 wrong pairs per right one. With distinct_names below: 18 right
+# of 19 merged above 0.95 (the wrong one: recenza ~ review, a false friend), at
+# the price of 3 right ones skipped (user ~ utente, cost ~ costi: short names;
+# co-authored ~ co-authored-by: subset).
+CONSOLIDATE_SIM_THRESHOLD = 0.95
+_NAME_TOKEN = re.compile(r"[^\W_]+")
+
+
+def distinct_names(a: str, b: str) -> bool:
+    """Two concept names a high cosine must not merge (the 3 error patterns of
+    the 02/12 measurement): a name under 5 letters (mpnet on short text is
+    noise: java ~ jev 0.928), different numbers (adr-012 ~ adr-023 0.959,
+    neuron 7.1 ~ neuron 7, a real write-time merge), or one name's words a
+    strict subset of the other's, the narrower concept (memoria ~ memoria-a-fatti)."""
+    ta, tb = (set(_NAME_TOKEN.findall(x.lower())) for x in (a, b))
+    if min(len("".join(ta)), len("".join(tb))) < 5:
+        return True
+    if {t for t in ta if t.isdigit()} != {t for t in tb if t.isdigit()}:
+        return True
+    return ta < tb or tb < ta
 ORPHAN_SALIENCE          = 2       # nodes below this salience are droppable
 ORPHAN_INACTIVE_TURNS    = 10      # inactive turns before an orphan is pruned
 MAX_REFERENCES           = 20      # cap per node on loaded references
@@ -1417,7 +1439,7 @@ class Graph:
             found = None
             for a, b in combinations(nodes, 2):
                 sim = _cos(a.vector, b.vector)
-                if sim <= sim_threshold:
+                if sim <= sim_threshold or distinct_names(a.keyword, b.keyword):
                     continue
                 if (len(a.keyword), -a.salience) <= (len(b.keyword), -b.salience):
                     survivor, absorbed = a, b

@@ -993,7 +993,7 @@ def _all_tools() -> list[Tool]:
                     "merge": {"type": "boolean", "description": "Merge near-duplicate nodes (default true).", "default": True},
                     "drop_orphans": {"type": "boolean", "description": "Archive low-salience orphan nodes (default FALSE — see above).", "default": False},
                     "confirm_mass_drop": {"type": "boolean", "description": "Allow a drop above 20% of the nodes (default false).", "default": False},
-                    "sim_threshold": {"type": "number", "description": "Cosine threshold for merging (default 0.85).", "default": 0.85},
+                    "sim_threshold": {"type": "number", "description": "Cosine threshold for merging (default 0.95).", "default": 0.95},
                 },
             },
         ),
@@ -1504,11 +1504,14 @@ def _semantic_twin(g, kw: str):
     if not dedup_enabled or len(kw.split()) < 2:
         return None
     try:
-        from neuron.models import _cos
+        from neuron.models import _cos, distinct_names
         from neuron.search import _get_embedding as _emb
         new_vec = _emb(kw)
         for nd in g.nodes:
-            if (len(nd.keyword.split()) > 1
+            # distinct_names: of the 4 real merges in the transcripts (02/12) the one
+            # wrong was 'neuron 7.1' -> 'neuron 7'; 0.90 stays (0.95 would lose the
+            # right 'test isolation' -> 'isolated test', 0.925).
+            if (len(nd.keyword.split()) > 1 and not distinct_names(kw, nd.keyword)
                     and _cos(new_vec, _emb(nd.keyword)) > SEMANTIC_DEDUP_THRESHOLD):
                 return nd
     except Exception:

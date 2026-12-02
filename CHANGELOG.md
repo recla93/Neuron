@@ -1,6 +1,17 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **Concepts merge only when they are the same concept.** Measured on the
+  live graph (1216 concepts, every pair at cosine >= 0.90 read by hand), a
+  merge was right 21/25 at >= 0.95, 24/48 at 0.90-0.95 and 2/12 sampled at
+  0.85-0.90: `consolidate`'s 0.85 merged about five wrong pairs per right
+  one. Its default is now 0.95, and both it and the write-time semantic
+  dedup (0.90 kept: it would lose 'test isolation' -> 'isolated test')
+  skip the three wrong patterns found: a name under 5 letters (java ~ jev),
+  different numbers (adr-012 ~ adr-023; 'neuron 7.1' -> 'neuron 7', one of
+  the 4 real merges in the transcripts), a narrower name (memoria ~
+  memoria-a-fatti). Above 0.95: 18 right of 19. Auto-consolidation stays
+  off by default (`NS_CONSOLIDATE_AUTO`).
 - **A concept named in most messages weighs less (`NEURON_NAMED_IDF=1.5`, on
   by default).** The named-concept bonus is scaled by the concept's rarity, so
   'neuron', named almost everywhere, no longer pulls its facts into every
