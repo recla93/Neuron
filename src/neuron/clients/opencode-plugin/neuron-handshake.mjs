@@ -156,7 +156,8 @@ function gatewayPython(key) {
 
 // stdout of `memhook <mode> --plain`; "" on any failure. Exit 2 is a save
 // verdict (the reason on stderr), as Kimi reads it.
-function runMemhook(python, mode, payload, ms = 4000) {
+// ms: the memhook's own IPC wait (4 s) plus starting Python.
+function runMemhook(python, mode, payload, ms = 6000) {
   return new Promise((resolve) => {
     let out = "", err = "", child;
     try {
@@ -181,23 +182,39 @@ function runMemhook(python, mode, payload, ms = 4000) {
 // the event stream, read by the context hook and at the end of the turn.
 function memoryLoop(python) {
   const turns = new Map();
-  const turn = (sid) => turns.get(sid) || turns.set(sid, { prompt: "", recall: null, steps: 0, chars: 0, calls: new Map(), failures: [] }).get(sid);
+  const turn = (sid) => turns.get(sid) || turns.set(sid, { prompt: "", cwd: "", context: "", recall: null, steps: 0, chars: 0, calls: new Map(), failures: [], wrote: new Set(), names: new Map() }).get(sid);
   return {
-    message(sid, text) {
+    // cwd: the session's own folder, so the memhook scopes the project. Without
+    // it every OpenCode turn went to the inbox (83% of sessions ran from System32).
+    // context: the one the session switched to; it outlives the turn and wins over cwd.
+    message(sid, text, cwd) {
       const t = turn(sid);
-      Object.assign(t, { prompt: text || "", steps: 0, chars: 0, recall: null, calls: new Map(), failures: [] });
+      Object.assign(t, { prompt: text || "", cwd: cwd || "", steps: 0, chars: 0, recall: null, calls: new Map(), failures: [], wrote: new Set(), names: new Map() });
       // The memhook also tells the daemon an ack needs no save check.
-      t.recall = runMemhook(python, "recall", { prompt: t.prompt, session_id: sid });
+      t.recall = runMemhook(python, "recall", { prompt: t.prompt, session_id: sid, cwd: t.cwd, context: t.context });
     },
     step(sid) { turn(sid).steps++; },
     text(sid, s) { turn(sid).chars += (s || "").length; },
     // P3.11: a failed tool gets its own recall, shown on the NEXT model call of
     // the same turn -- the 402 of 2026-11-17 waited for the next user message.
-    called(sid, id, name, input) { turn(sid).calls.set(id, { name: name || "", input: input || {} }); },
+    // OpenCode 2.x names the tool in session.tool.input.started; its
+    // session.tool.called carries only id and input (live 02/12: name was null,
+    // so switch_context, the failure recall and the path vote never saw a name).
+    named(sid, id, name) { if (name) turn(sid).names.set(id, name); },
+    called(sid, id, name, input) {
+      const t = turn(sid);
+      name = name || t.names.get(id) || "";
+      t.calls.set(id, { name, input: input || {} });
+      if (/switch_context$/.test(name || "") && input?.context) t.context = String(input.context);
+      // Files the turn WRITES (write/edit: `path` in V2, `filePath` in V1 parts): the
+      // path vote that moves a session started in System32 to its project (memhook.save).
+      const file = input?.path || input?.filePath;
+      if (/^(write|edit)$/.test(name || "") && file) t.wrote.add(String(file));
+    },
     failed(sid, id, error) {
       const t = turn(sid), c = t.calls.get(id) || { name: "", input: {} };
       t.failures.push(runMemhook(python, "failure", {
-        session_id: sid, tool_name: c.name, tool_input: c.input,
+        session_id: sid, cwd: t.cwd, context: t.context, tool_name: c.name, tool_input: c.input,
         error: typeof error === "string" ? error : error?.message || "" }));
     },
     async recalled(sid) {
@@ -209,11 +226,18 @@ function memoryLoop(python) {
     // The reminder to send, or "": the daemon saw every store_turn of the turn.
     async ended(sid) {
       const t = turns.get(sid);
-      if (!t || t.prompt.startsWith("[memory]") || !worthRecalling(t.prompt)) return "";
+      if (!t) return "";
+      const paths = [...t.wrote];
+      if (t.prompt.startsWith("[memory]") || !worthRecalling(t.prompt)) {
+        // An ack ("si', parti") is often the turn that writes: its files still vote,
+        // and an empty answer means no save reminder.
+        if (paths.length) await runMemhook(python, "save", { session_id: sid, cwd: t.cwd, context: t.context, paths, last_assistant_message: "" });
+        return "";
+      }
       // Our own answer of substance (a tool step, or a long reply) is what
       // memhook calls a turn of substance; `null` = substantive, "" = not.
       const substantive = t.steps > 1 || t.chars >= SUBSTANTIVE_CHARS;
-      return runMemhook(python, "save", { session_id: sid, last_assistant_message: substantive ? null : "" });
+      return runMemhook(python, "save", { session_id: sid, cwd: t.cwd, context: t.context, paths, last_assistant_message: substantive ? null : "" });
     },
   };
 }
@@ -260,13 +284,25 @@ export default {
       if (recalled) ev.system.push({ type: "text", text: recalled });
     });
     if (!loop) return;
+    // The session's folder (OpenCode 2.3.2: session.get({sessionID}).location.directory);
+    // this instance's location if the lookup fails. process.cwd() is the
+    // service's, often System32.
+    const here = ctx.location?.directory || "";
+    const dirOf = async (sid) => {
+      try {
+        return (await ctx.session.get({ sessionID: sid }))?.location?.directory || here;
+      } catch {
+        return here;
+      }
+    };
     (async () => {
       for await (const e of ctx.event.subscribe()) {
         if (!firstSight(e)) continue;
         const d = e?.data || {};
-        if (e?.type === "session.inbox.enqueued" && d.item?.type === "user") loop.message(d.sessionID, d.item.payload?.text);
+        if (e?.type === "session.inbox.enqueued" && d.item?.type === "user") loop.message(d.sessionID, d.item.payload?.text, await dirOf(d.sessionID));
         else if (e?.type === "session.step.started") loop.step(d.sessionID);
         else if (e?.type === "session.text.ended") loop.text(d.sessionID, d.text);
+        else if (e?.type === "session.tool.input.started") loop.named(d.sessionID, d.id, d.name ?? d.tool);
         else if (e?.type === "session.tool.called") loop.called(d.sessionID, d.id, d.name ?? d.tool, d.input);
         else if (e?.type === "session.tool.failed") loop.failed(d.sessionID, d.id, d.error);
         else if (e?.type === "session.execution.succeeded") {

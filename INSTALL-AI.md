@@ -24,8 +24,8 @@ first, then run non-interactively (`GM_YES=1`) with the answers as flags.
 | 1 | **Neuron + Gray Matter** (recommended) | memory behind the GM gateway, session hooks, GUI; GM is fetched if missing |
 | 2 | **Neuron alone** | memory only, registered directly in the MCP clients; no GUI, no bridges |
 
-For the full suite (with NeuRAG too), point the user to the Gray Matter repo
-and its `INSTALL-AI.md`.
+NeuRAG, the knowledge base, is paused (2026-12-02): do not offer it. Choice 1
+is the whole suite for now.
 
 **Embedding model** — changing it later means re-embedding the whole store:
 

@@ -121,7 +121,7 @@ function Read-NeuronOnlyMode {
 }
 if ($WantGm -and $Ask) {
     Write-Host "`n  Installation mode:"
-    Write-Host "    [F] Full suite — GM + Neuron (recommended; NeuRAG: GM_WITH_NEURAG=1)"
+    Write-Host "    [F] Full suite — GM + Neuron (recommended; NeuRAG is paused)"
     Write-Host "    [N] Neuron only — standalone, or with GM fetched for you"
     Write-Host "    [D] Details — what you lose without GM"
     Write-Host ""
@@ -133,7 +133,7 @@ if ($WantGm -and $Ask) {
         }
         '^(d|details)$' {
             Write-Host "`n  Without GM you lose:"
-            Write-Host "    - Cross-store bridges (Neuron <--> NeuRAG)"
+            Write-Host "    - The memory hooks (recall before each message, save check after)"
 
             Write-Host "    - Neighbor auto-surface"
 

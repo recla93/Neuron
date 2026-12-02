@@ -2316,10 +2316,9 @@ def _fact_graph(fid: str, g):
 CROSS_FACT_SIM = _config.env_float("NEURON_CROSS_FACT_SIM", 0.60)
 
 
-def _cross_project_fact(query: str, g, exclude=frozenset()) -> list:
-    """The closest fact of another project, as [(fact, score, "ctx: concept")], or []."""
-    if CROSS_FACT_SIM <= 0 or g is _g.get(INBOX_CONTEXT) or g is _g.get(USER_CONTEXT):
-        return []                  # the inbox reads every graph already; the user graph is shared
+def _closest_project_fact(query: str, g, sim: float, exclude=frozenset()):
+    """(fact, cosine, ctx, concept) of the closest fact of a project other than
+    `g` at `sim` or more, or None. Projects only: never the inbox, user, pending."""
     embed = None if _get_embedding is _search._get_embedding else _get_embedding
     best = None
     for ctx in sorted(_g._contexts_on_disk()):
@@ -2328,11 +2327,28 @@ def _cross_project_fact(query: str, g, exclude=frozenset()) -> list:
         gr = _g.get(ctx)
         if gr is g or not gr.facts:
             continue
-        for f, sc, kw in _search._search_facts(query, gr, 1, CROSS_FACT_SIM, 0.0, 1.0,
+        for f, sc, kw in _search._search_facts(query, gr, 1, sim, 0.0, 1.0,
                                                 embed=embed, exclude=exclude):
             if best is None or sc > best[1]:
-                best = (f, sc, f"{ctx}: {kw}")
-    return [best] if best else []
+                best = (f, sc, ctx, kw)
+    return best
+
+
+def _cross_project_fact(query: str, g, exclude=frozenset()) -> list:
+    """The closest fact of another project, as [(fact, score, "ctx: concept")], or []."""
+    if CROSS_FACT_SIM <= 0 or g is _g.get(INBOX_CONTEXT) or g is _g.get(USER_CONTEXT):
+        return []                  # the inbox reads every graph already; the user graph is shared
+    best = _closest_project_fact(query, g, CROSS_FACT_SIM, exclude)
+    return [(best[0], best[1], f"{best[2]}: {best[3]}")] if best else []
+
+
+# Ctx check (2026-12-02): in a session's first messages Gray Matter asks pre_turn
+# for a vote, the project whose closest fact the message matches. Two votes for
+# one project and the hook proposes it. Measured on the first 7 messages of 61
+# real sessions + 15 non-coding questions, from the inbox: at 0.55 a message
+# votes right 48 times in 55, the generic questions never vote, two votes name
+# a project in 13 of 28 graymatter sessions and never a wrong one there.
+CTX_VOTE_SIM = _config.env_float("NEURON_CTX_VOTE_SIM", 0.55)
 
 
 def _contexts_line() -> str:
@@ -2995,6 +3011,15 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
             warns_pt.append(f"⚠ topic far from the active context '{ctx_label}' "
                             f"({_best_sim:.2f}) — '{_c}' is closer "
                             f"({_ckw} {_csim:.2f}): switch_context('{_c}')?")
+    # The ctx check's vote (Gray Matter asks it in a session's first messages and
+    # strips the line): the project this message's closest fact lives in.
+    if arguments.get("ctx_vote") and CTX_VOTE_SIM > 0 and _route_words >= MIN_ROUTE_WORDS:
+        try:
+            _v = _closest_project_fact(str(topic_pt), g_pt, CTX_VOTE_SIM)
+            if _v:
+                warns_pt.append(f"ctx-vote: {_v[2]} {_v[1]:.2f}")
+        except Exception as _e:  # noqa: BLE001 — a recall extra, never fatal
+            log.debug("ctx vote skipped: %s", _e)
     # Same rule as get_context's compact format: the note on the method must
     # not make it look as if there were content. (keep-in-sync: the two lists
     # are built in two places.)
@@ -3067,6 +3092,32 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
     # and explicit confirms were 1%; use is counted implicitly (ADR-015 D8).
     out_pt = out_pt + tail
     return [TextContent(type="text", text=out_pt)]
+
+
+async def _tool_move_facts(arguments: dict, ctx: str, g) -> list[TextContent]:
+    """move_facts(facts, source, target): Gray Matter's ctx check found that a
+    session saving in the inbox works on a project; the facts it already wrote
+    follow it. Each one is stored again in `target` (same kind, text, concepts,
+    gist) and its inbox copy is superseded by the new one: nothing is deleted,
+    and a superseded fact can be restored. Not announced: the daemon calls it."""
+    names = [str(arguments.get(k) or "").lower().strip("/") for k in ("source", "target")]
+    if not all(names):        # "" would be the ACTIVE graph: never guess one
+        return [TextContent(type="text", text=json.dumps({"moved": [], "error": "source and target"}))]
+    src, dst = _g.get(names[0]), _g.get(names[1])
+    moved = []
+    for raw in arguments.get("facts") or []:
+        fid = str(raw).strip().lstrip("#")
+        f = src.facts.get(fid)
+        if src is dst or not f or f["status"] != "active":
+            continue
+        rep = dst.add_fact(f["kind"], f["text"], f["concepts"], gist=f.get("gist", ""),
+                           source=f.get("source", "model"))
+        if rep and src.retire(fid, rep["id"], by=dst):
+            moved.append(f"{fid}->{rep['id']}")
+    if moved:
+        _g.save(names[0])
+        _g.save(names[1])
+    return [TextContent(type="text", text=json.dumps({"moved": moved}))]
 
 
 async def _tool_retire(arguments: dict, ctx: str, g) -> list[TextContent]:
@@ -3297,6 +3348,7 @@ _HANDLERS = {
     "dismiss": _tool_dismiss,
     "recall": _tool_recall,
     "merge": _tool_merge,
+    "move_facts": _tool_move_facts,   # Gray Matter's ctx check only: not announced to models
 }
 
 

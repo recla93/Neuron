@@ -84,3 +84,43 @@ def test_a_fact_brought_from_another_project_can_be_confirmed(S):
     assert fid in out
     from neuron.registry import GraphRegistry
     assert GraphRegistry(S._g._graphs_dir).get("arbor").facts[fid]["confirmed"] == 1
+
+
+def test_the_ctx_vote_names_the_project_of_the_closest_fact_from_the_inbox(S, scores):
+    """Ctx check (2026-12-02): asked for a vote, pre_turn names the project the
+    message's closest fact lives in, inbox included; never the special graphs."""
+    _proj, arb = _two_projects(S)
+    S._g.switch("inbox")
+    scores[id(arb)] = [(_f("a1"), 0.61, "risk")]
+    vote = S._closest_project_fact("q", S._g.get(), S.CTX_VOTE_SIM)
+    assert vote and vote[2] == "arbor" and vote[1] == 0.61
+    out = asyncio.run(S.call_tool("pre_turn", {"topic": "come calcoliamo il rischio in arbor", "ctx_vote": True}))[0].text
+    assert "ctx-vote: arbor 0.61" in out, out
+    plain = asyncio.run(S.call_tool("pre_turn", {"topic": "come calcoliamo il rischio in arbor"}))[0].text
+    assert "ctx-vote" not in plain, "only when Gray Matter asks for it"
+    two = asyncio.run(S.call_tool("pre_turn", {"topic": "rischio arbor", "ctx_vote": True}))[0].text
+    assert "ctx-vote" not in two, "two words say too little to vote"
+
+
+def test_move_facts_takes_a_sessions_inbox_facts_to_its_project(S):
+    """Ctx check (2026-12-02): Gray Matter moved an inbox session to a project;
+    what it already wrote follows it. A copy in the project, the inbox one
+    superseded by it (restorable), the moved fact keeps kind, text, concepts."""
+    import json
+    inbox = S._g.get("inbox")
+    a = inbox.add_fact("decision", "The risk layer weighs damage against reward.", ["risk"], 1)["id"]
+    b = inbox.add_fact("idea", "Someone else's inbox note.", ["note"], 1)["id"]
+    S._g.save("inbox")
+    S._g.get("arbor")
+    out = json.loads(asyncio.run(S.call_tool("move_facts", {"facts": [a, "#ffffffff"], "source": "inbox", "target": "arbor"}))[0].text)
+    assert len(out["moved"]) == 1 and out["moved"][0].startswith(a + "->"), out
+    new = out["moved"][0].split("->")[1]
+    arb = S._g.get("arbor")
+    assert arb.facts[new]["text"] == "The risk layer weighs damage against reward."
+    assert arb.facts[new]["kind"] == "decision" and arb.facts[new]["concepts"] == ["risk"]
+    assert inbox.facts[a]["status"] == "superseded" and inbox.facts[b]["status"] == "active"
+    again = json.loads(asyncio.run(S.call_tool("move_facts", {"facts": [a], "source": "inbox", "target": "arbor"}))[0].text)
+    assert again["moved"] == [], "a moved fact is not moved twice"
+    none = json.loads(asyncio.run(S.call_tool("move_facts", {"facts": [b], "source": "", "target": "arbor"}))[0].text)
+    assert none["moved"] == [] and inbox.facts[b]["status"] == "active", "no source, no guess"
+    assert "move_facts" not in {t.name for t in asyncio.run(S.list_tools())}, "the daemon's, not the model's"

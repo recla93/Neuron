@@ -10,6 +10,31 @@
   `supersedes=<the current handoff's id>` (compare-and-set); without it the
   concept is dropped, the fact is stored as plain progress, and the store
   result says so. The first handoff needs no id.
+- **The OpenCode plugin tells the memory hook the session's folder.** It ran
+  the memhook with no `cwd`, so under OpenCode's background service (whose
+  own folder is often `System32`) every recall, failure lookup and save check
+  landed in the inbox, whatever project the session worked in. The folder now
+  comes from `session.get({sessionID}).location.directory` (OpenCode 2.3.2),
+  else the plugin instance's location. Measured on a real service-mode turn
+  from a project folder: recall context `inbox` -> the project's. It also
+  remembers a session's `switch_context` and passes it on, so the hook follows
+  the user's choice (see Gray Matter's changelog, ctx check).
+- **The OpenCode plugin sees the tools' names again.** OpenCode 2.x names a
+  tool in `session.tool.input.started`; its `session.tool.called` carries only
+  the id and the input, so the name was empty (seen live with a debug log) and
+  the plugin missed `switch_context`, the failed tool's name for the failure
+  recall and every written file. It now keeps the name by call id. It also
+  collects the files the turn writes (`write`/`edit`, `path` in V2,
+  `filePath` in V1 parts) for Gray Matter's path vote, and still sends them
+  after a short ack ("si', parti"), the turn that often writes.
+- **`pre_turn` votes for a project when asked (`ctx_vote`)**: the project of the
+  message's closest fact, cosine >= 0.55 (`NEURON_CTX_VOTE_SIM`), messages of 3
+  words or more, as a `ctx-vote:` line Gray Matter counts and strips. Works
+  from the inbox too; never names the inbox, user or pending graphs.
+- **`move_facts(facts, source, target)`** (not announced to models: Gray
+  Matter's ctx check calls it): a session moved out of the inbox takes its
+  facts along. Each is stored again in the project with its kind, text,
+  concepts and gist, and the inbox copy is superseded by it.
 
 ## 7.0.0 (2026-11-27)
 - **Another project's concept is offered when the message names it, or is

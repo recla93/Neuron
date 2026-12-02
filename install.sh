@@ -58,7 +58,7 @@ read_neuron_only_mode() {
 if [ "$WANT_GM" = "1" ] && [ -t 0 ] && [ "$FORCE" != "1" ] && [ "$ASSUME_YES" != "1" ]; then
     echo ""
     echo "  Installation mode:"
-    echo "    [F] Full suite — GM + Neuron (recommended; NeuRAG: GM_WITH_NEURAG=1)"
+    echo "    [F] Full suite — GM + Neuron (recommended; NeuRAG is paused)"
     echo "    [N] Neuron only — standalone, or with GM fetched for you"
     echo "    [D] Details — what you lose without GM"
     echo ""
@@ -70,7 +70,7 @@ if [ "$WANT_GM" = "1" ] && [ -t 0 ] && [ "$FORCE" != "1" ] && [ "$ASSUME_YES" !=
         d|D|details|DETAILS)
             echo ""
             echo "  Without GM you lose:"
-            echo "    - Cross-store bridges (Neuron <-> NeuRAG)"
+            echo "    - The memory hooks (recall before each message, save check after)"
             echo "    - Neighbor auto-surface"
             echo "    - Unified GUI control center"
             echo "    - Auto-registration in MCP clients"
