@@ -1,6 +1,14 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **Recall is 5x faster, with the same answers.** A profile of `pre_turn` on
+  the live graph (1,211 nodes) found the time in pure-Python dot products
+  (27M multiplications per 5 calls) and in folding the accents of every fact
+  on every call. The vector scores are now one numpy matrix product (float64,
+  like the sum it replaces), each text's vector is converted once, and a
+  fact's lexical keys are cached. Live, from the daemon: `pre_turn` 620 ->
+  136 ms, the flash lookup 393 -> 84 ms, the hook's recall 639 -> 126 ms;
+  the replay on 300 real messages changed 0 recalls.
 - **A decision newer than every progress opens the session.** "Teaser
   dropped, next APRM" was a decision, and the session opener showed only
   progress facts, so it started from an older state.

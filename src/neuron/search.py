@@ -16,6 +16,7 @@ commit. Until then this file only owns LOGIC, byte-equivalent to the original.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import logging
@@ -271,7 +272,9 @@ def _search_embeddings(
     # Complexity ceiling (P1 #7): this is an O(N) linear scan over all nodes per
     # query — fine up to ~1000 nodes (MAX_NODES caps the store at 500 by default).
     # Beyond that, prefer the Turso vector_distance_cos path (native index).
-    q_norm = (sum(x * x for x in query_vec) ** 0.5) or 1.0
+    import numpy as np   # the Python dot below cost 4.6M multiplications per 5 pre_turns (02/12)
+    qv = np.asarray(query_vec, dtype=np.float64)
+    q_norm = float(np.sqrt(qv @ qv)) or 1.0
     scores: list[tuple[str, float]] = []
     for nd in g.nodes:
         if nd.vector is None:
@@ -281,8 +284,14 @@ def _search_embeddings(
         # length check, not truthiness — numpy arrays raise on `not v`
         if v is None or len(v) == 0:
             continue
-        dot = sum(qi * vi for qi, vi in zip(query_vec, v))
-        denom = q_norm * ((sum(x * x for x in v) ** 0.5) or 1.0)
+        vv = np.asarray(v, dtype=np.float64)
+        if vv.shape != qv.shape:     # zip used to truncate a mismatched vector; keep that
+            n = min(len(vv), len(qv))
+            vv, qq = vv[:n], qv[:n]
+        else:
+            qq = qv
+        dot = float(qq @ vv)
+        denom = q_norm * (float(np.sqrt(vv @ vv)) or 1.0)
         sim = dot / denom - hub_penalty(excess, nd.keyword)
         # Same floor as the Turso tier (T78): the fallback used `sim > 0`, so
         # it returned weak matches the SQL tier would filter out — the two
@@ -308,6 +317,19 @@ def _recall_texts(g, nd) -> list[str]:
 # vector per fact is ~6000 texts at MAX_NODES=1000, past that cache's 4096 cap,
 # and an evicted text would be embedded again on every query.
 _RECALL_VECS: dict = {}
+_RECALL_NP: dict = {}     # (eid, text) -> (the _RECALL_VECS list, it as a numpy array)
+
+
+def _as_np(key, raw):
+    """`raw` (a _RECALL_VECS list) as a float64 array, converted once per text:
+    converting every call cost 83 ms for 2,500 texts, a stack of ready arrays
+    7 ms (02/12). Valid only for the very list _RECALL_VECS holds now (`is`),
+    which can be rebuilt. float64 like the Python sum it replaces."""
+    import numpy as np
+    hit = _RECALL_NP.get(key)
+    if hit is None or hit[0] is not raw:
+        hit = _RECALL_NP[key] = (raw, np.asarray(raw, dtype=np.float64))
+    return hit[1]
 # The recall texts of every graph this process has used, by graph id. The cache
 # and its file keep their union: a recall reads the project's graph AND the user
 # graph (2026-11-26), and keeping only the last graph's texts evicted the other
@@ -498,11 +520,14 @@ def _names_whole(concept: str, words: set[str]) -> bool:
     return all(_names(w, words, frozenset()) for w in _words(concept) if len(w) >= 2)
 
 
-def _lex_keys(text: str) -> set[str]:
+@functools.lru_cache(maxsize=16384)
+def _lex_keys(text: str) -> frozenset:
     """Words of 3+ characters, plus the 5-letter stem of the longer ones
-    (install / installer / installano share ``insta*``). Bare numbers are out."""
+    (install / installer / installano share ``insta*``). Bare numbers are out.
+    Cached: a fact's text does not change, and folding the accents of every
+    fact on every call was the second cost of a recall (profiled 02/12)."""
     ws = {w for w in _words(text) if len(w) >= 3 and not w.isdigit()}
-    return ws | {w[:5] + "*" for w in ws if len(w) >= 5}
+    return frozenset(ws | {w[:5] + "*" for w in ws if len(w) >= 5})
 
 
 def _lexical(query: str, facts: list) -> dict:
@@ -621,14 +646,16 @@ def _search_facts(query: str, graph, k: int, min_score: float,
     # user's): a word's rarity over a 49-fact pool alone doubled its weight.
     worded = _lexical(query, idf_pool or active) if lex else {}
     rare = _concept_rarity(idf_pool or active) if NAMED_IDF > 0 else {}
+    import numpy as np
+    pairs = [(f, v) for f in active if (v := vec(f)) is not None]     # None: still warming
+    arrs = [_as_np((eid, _fact_text(f)), v) if embed is None else np.asarray(v, dtype=np.float64)
+            for f, v in pairs]
+    dots = (np.stack(arrs) @ np.asarray(q, dtype=np.float64)).tolist() if arrs else []
     out = []
-    for f in active:
-        v = vec(f)
-        if v is None:          # still warming
-            continue
+    for (f, v), dot in zip(pairs, dots):
         named = [c for c in f["concepts"] if _names(c, words, ignored)]
         bonus = named_bonus * max((rare.get(c, 1.0) for c in named), default=1.0) if rare else named_bonus
-        score = (sum(a * b for a, b in zip(q, v)) + (bonus if named else 0.0)
+        score = (dot + (bonus if named else 0.0)
                  + lex * worded.get(f["id"], 0.0) + use * _use_rate(f)
                  + (proc if f["kind"] == "procedure" and any(_names_whole(c, words) for c in named) else 0.0))
         if score >= min_score:
@@ -722,14 +749,29 @@ def _search_recall(query: str, top_n: int, graph) -> list[tuple[str, float]]:
     per = {nd.keyword: _recall_texts(graph, nd) for nd in graph.nodes}
     eid = _ensure_recall_vecs(graph, per)
     q = _get_embedding(query)
-    # ponytail: O(texts) Python dot products, ~30 ms for 713 texts at 500
-    # nodes; numpy or a vector column in the store if MAX_NODES nears 5000.
-    scores = []
+    # One matrix product: the Python dot products were 27M multiplications per
+    # 5 pre_turns at 1211 nodes (profiled 02/12, the top cost of a recall).
+    # float64 like the Python sum, so the rounded scores do not move.
+    import numpy as np
+    if len(_RECALL_NP) > 2 * len(_RECALL_VECS) + 1000:
+        _RECALL_NP.clear()       # texts no graph uses any more
+    keys, rows = [], []
     for kw, ts in per.items():
-        vecs = [_RECALL_VECS.get((eid, t)) for t in ts]
-        sims = [sum(a * b for a, b in zip(q, v)) for v in vecs if v is not None]
-        if sims:          # while warming, a node not embedded yet is skipped
-            scores.append((kw, round(max(sims), 4)))
+        for t in ts:
+            k = (eid, t)
+            raw = _RECALL_VECS.get(k)
+            if raw is None:      # while warming, a text not embedded yet is skipped
+                continue
+            keys.append(kw)
+            rows.append(_as_np(k, raw))
+    if not rows:
+        return []
+    sims = (np.stack(rows) @ np.asarray(q, dtype=np.float64)).tolist()
+    best: dict = {}
+    for kw, s in zip(keys, sims):
+        if kw not in best or s > best[kw]:
+            best[kw] = s
+    scores = [(kw, round(s, 4)) for kw, s in best.items()]
     scores.sort(key=lambda x: -x[1])
     return scores[:top_n]
 
