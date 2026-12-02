@@ -136,7 +136,7 @@ def test_a_stored_fact_has_its_vector_at_once(words, tmp_path, monkeypatch):
     asyncio.run(S.call_tool("store_turn", {"facts": [
         {"kind": "fix", "text": "pacchetti importati dalla cartella sbagliata", "concepts": ["python"]}]}))
     f = next(iter(S._g.get().facts.values()))
-    assert (id(S._embedder), search._fact_text(f)) in search._RECALL_VECS
+    assert (search._emb_id(S._embedder), search._fact_text(f)) in search._RECALL_VECS
 
 
 def test_a_new_fact_close_to_an_active_one_is_reported_not_merged(words, tmp_path, monkeypatch):

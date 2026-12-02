@@ -313,11 +313,28 @@ def _recall_texts(g, nd) -> list[str]:
             + [f"{nd.keyword}. {e['text']}" for e in g.episodes.get(nd.keyword, [])])
 
 
-# (id(embedder), text) -> unit vector. Its own cache, not `_embed_cache`: one
+# (_emb_id(embedder), text) -> unit vector. Its own cache, not `_embed_cache`: one
 # vector per fact is ~6000 texts at MAX_NODES=1000, past that cache's 4096 cap,
 # and an evicted text would be embedded again on every query.
 _RECALL_VECS: dict = {}
 _RECALL_NP: dict = {}     # (eid, text) -> (the _RECALL_VECS list, it as a numpy array)
+# The embedder id the caches are keyed by: a serial per embedder object, not
+# id(), which Python reuses once an object dies. A test's fake embedder at a
+# freed address got the vectors of the model that lived there (02/12: cached
+# vs fresh cosine 0.018, the fact scored 0.22 and was never shown).
+_EMB_IDS: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
+_EMB_NEXT = [0]
+
+
+def _emb_id(emb) -> int:
+    try:
+        eid = _EMB_IDS.get(emb)
+        if eid is None:
+            _EMB_NEXT[0] += 1
+            eid = _EMB_IDS[emb] = _EMB_NEXT[0]
+        return eid
+    except TypeError:    # not weak-referenceable: fall back to its address
+        return id(emb)
 
 
 def _as_np(key, raw):
@@ -418,7 +435,7 @@ def _ensure_recall_vecs(graph, per: "dict | None" = None) -> int:
     a search meanwhile skips what has no vector yet."""
     global _RECALL_VECS, _recall_warming
     emb = _get_embedder()
-    eid = id(emb)
+    eid = _emb_id(emb)
     persist = _persistable(emb)
     if per is None:
         per = {nd.keyword: _recall_texts(graph, nd) for nd in graph.nodes}

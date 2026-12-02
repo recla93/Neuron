@@ -1852,9 +1852,9 @@ async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
             _ug = _user_graph(g) if _to_user else None
             _new = [t for t in {_search._fact_text(f) for f in [*g.facts.values(), *(_ug.facts.values() if _ug else ())]
                                 if f["turn"] == turn and f["status"] == "active"}
-                    if (id(_emb), t) not in _search._RECALL_VECS]
+                    if (_search._emb_id(_emb), t) not in _search._RECALL_VECS]
             if _new:
-                _search._embed_recall(_emb, id(_emb), _new)
+                _search._embed_recall(_emb, _search._emb_id(_emb), _new)
             # D6: a new fact close to an active one is said, never merged. One
             # note, the closest: only 3 notes are shown, the others matter too.
             hits = [(fid, h) for fid in _fresh

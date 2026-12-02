@@ -64,7 +64,7 @@ def test_recall_cache_keeps_every_graph_in_use(monkeypatch, tmp_path):
     monkeypatch.setattr(se, "_persistable", lambda emb: False)
     monkeypatch.setattr(se, "_RECALL_INLINE_MAX", 10_000)
     monkeypatch.setattr(se, "_RECALL_LIVE", {})
-    eid = id(fake)
+    eid = se._emb_id(fake)
     monkeypatch.setattr(se, "_RECALL_VECS", {(eid, f"stale {i}"): [1.0, 0.0] for i in range(3000)})
     proj, user = Graph(), Graph()
     p = proj.add_fact("decision", "Contexts come from the git remote.", ["context"], 1)["id"]
