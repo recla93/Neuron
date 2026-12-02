@@ -1,6 +1,13 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **A concept named in most messages weighs less (`NEURON_NAMED_IDF=1.5`, on
+  by default).** The named-concept bonus is scaled by the concept's rarity, so
+  'neuron', named almost everywhere, no longer pulls its facts into every
+  recall. Bench (28/11): recall 64 -> 67%, noise 0.73 -> 0.64; English 61 ->
+  67%, noise 0.82 -> 0.59; procedures noise 0.43 -> 0.36. Blind judgment on 30
+  of the 112 real recalls it changes (of 300): better 9, worse 3, the same 18.
+  `NEURON_NAMED_IDF=0` gives the flat bonus back.
 - **Recall is 5x faster, with the same answers.** A profile of `pre_turn` on
   the live graph (1,211 nodes) found the time in pure-Python dot products
   (27M multiplications per 5 calls) and in folding the accents of every fact

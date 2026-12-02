@@ -565,10 +565,13 @@ def _use_rate(f: dict) -> float:
 # 0 = off (flat bonus, as before). Bench 2026-11-28, message mode, 0 -> 1.5:
 # recall.json 64% -> 67%, noise 0.73 -> 0.64; recall_en_all 61% -> 67%, 0.82 -> 0.59;
 # recall_proc 70% = 70%, 0.43 -> 0.36; off-topic 0 everywhere; 2 gives the same
-# but on English noise 0.55. Off by default: the replay at 1.5 changed 699 of
-# 1294 real recalls, procedures shown 291 -> 261, and a read sample got worse
-# (ADR-022 again: the bench said better). A blind judgment decides.
-NAMED_IDF = float(os.environ.get("NEURON_NAMED_IDF", "0"))
+# but on English noise 0.55. The replay at 1.5 changed 699 of 1294 real
+# recalls and a read sample got worse (ADR-022: the bench said better), so the
+# blind judgment decided (2026-12-02): on 30 changed recalls of 300 (112
+# changed, procedures shown 74 -> 70), shown as shuffled X/Y with the key
+# opened after the verdicts, 1.5 was better 9 times, worse 3 (one off-topic
+# fact more), the same 18. On by default; NEURON_NAMED_IDF=0 turns it off.
+NAMED_IDF = float(os.environ.get("NEURON_NAMED_IDF", "1.5"))
 
 
 def _concept_rarity(facts) -> dict:
