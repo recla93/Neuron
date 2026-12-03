@@ -3358,8 +3358,10 @@ async def _call_tool_impl(name: str, arguments: dict) -> list[TextContent]:
     token = _g.scope(scope) if scope else None
     try:
         note = ""
+        asked = ""
         if name == "store_turn" and isinstance(arguments, dict):
             arguments = dict(arguments)
+            asked = str(arguments.get("context") or "").strip()
             new = bool(arguments.pop("new_context", False))
             if str(arguments.get("context") or "").strip():
                 arguments["context"], note = _check_context(str(arguments["context"]), new)
@@ -3371,10 +3373,33 @@ async def _call_tool_impl(name: str, arguments: dict) -> list[TextContent]:
         out = await handler(arguments, ctx, g)
         if note and out and out[0].type == "text":
             out = [TextContent(type="text", text=out[0].text + chr(10) + note), *out[1:]]
+        if name == "store_turn" and out and out[0].type == "text":
+            _log_placement(asked, scope, ctx or _g.active, out[0].text)
         return out
     finally:
         if token is not None:
             _g.unscope(token)
+
+
+# Where each store_turn's facts went, and why (2026-12-03): until now nothing
+# recorded it, so how often a fact lands in the wrong context could not be
+# measured. One JSON line per call; `via` = the model's context=, the session's
+# context Gray Matter sent, or the shared pointer.
+_PLACEMENT_IDS = re.compile(r"#([0-9a-f]{8}) (\w+)")
+
+
+def _log_placement(asked: str, scope: str, ctx: str, result: str) -> None:
+    try:
+        import time
+        saved = re.search(r"facts: \d+ saved — ([^\n]*)", result)
+        row = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "ctx": ctx,
+               "via": "context=" if asked else "session" if scope else "pointer",
+               "asked": asked, "scope": scope,
+               "facts": [f"{i} {k}" for i, k in _PLACEMENT_IDS.findall(saved.group(1))] if saved else []}
+        with open(os.path.join(GRAPHS_DIR, "placements.jsonl"), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except Exception as e:  # noqa: BLE001 — a log line never fails a store
+        log.debug("placement log skipped: %s", e)
 
 
 def _check_context(want: str, new: bool) -> "tuple[str, str]":

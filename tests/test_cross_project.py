@@ -126,3 +126,21 @@ def test_move_facts_takes_a_sessions_inbox_facts_to_its_project(S):
     none = json.loads(asyncio.run(S.call_tool("move_facts", {"facts": [b], "source": "", "target": "arbor"}))[0].text)
     assert none["moved"] == [] and inbox.facts[b]["status"] == "active", "no source, no guess"
     assert "move_facts" not in {t.name for t in asyncio.run(S.list_tools())}, "the daemon's, not the model's"
+
+
+def test_every_store_turn_logs_where_its_facts_went_and_why(S, tmp_path, monkeypatch):
+    """2026-12-03: nothing recorded where a fact landed, so the rate of facts
+    in the wrong context could not be measured. One JSON line per store_turn."""
+    import json
+    monkeypatch.setattr(S, "GRAPHS_DIR", str(tmp_path))
+    S._g.get("arbor")
+    S._g.save("arbor")
+    store = lambda a: asyncio.run(S.call_tool("store_turn", a))  # noqa: E731
+    store({"facts": [{"kind": "decision", "text": "Risk uses fixed questions.", "concepts": ["risk"]}],
+           "context": "arbor"})
+    store({"facts": [{"kind": "fix", "text": "The gate reads the newest bench.", "concepts": ["gate"]}],
+           "_scope": "graymatter"})
+    rows = [json.loads(x) for x in (tmp_path / "placements.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [(r["ctx"], r["via"], r["asked"]) for r in rows] == [
+        ("arbor", "context=", "arbor"), ("graymatter", "session", "")]
+    assert rows[0]["facts"][0].endswith(" decision") and rows[1]["facts"][0].endswith(" fix")

@@ -1,6 +1,11 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **Every `store_turn` says where its facts went, and why.** One JSON line in
+  `<graphs>/placements.jsonl`: the context, `via` (the model's `context=`,
+  the session's context, or the shared pointer) and the fact ids. Until now
+  nothing recorded it, so the rate of facts in the wrong context could not be
+  measured.
 - **No plain sqlite3 writer on the live graph.** The auto-switch counter was
   loaded at every worker start, and saved by `auto` on every call, through a
   plain writable `sqlite3` connection to the live graph: its close
