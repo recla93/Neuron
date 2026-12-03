@@ -1,6 +1,8 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **`store_turn`'s answer no longer reports pruned links.** The model has
+  no use for "pruned: N", re-read on every later step of the turn.
 - **Seven hidden tools are gone: `dedup`, `flash`, `reset`, `prune`,
   `introspect`, `vector_search`, `skill`.** None is called by Gray Matter,
   the GUI, the CLI or a hook; they were reachable only by hand. `reset`

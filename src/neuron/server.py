@@ -1755,7 +1755,7 @@ async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
     for nd in g.nodes:
         if nd.keyword in {g._norm(kw) for kw in keywords} and nd.salience >= 3:
             g.cache_add(nd.keyword, score=min(1.0, nd.salience / 10.0))
-    removed = g.prune_tangential()
+    g.prune_tangential()   # what it cut is not the model's business: not in the answer
     _g.save(ctx or None)
     if _to_user:
         _g.save(USER_CONTEXT)
@@ -1788,7 +1788,6 @@ async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
     return [TextContent(type="text", text=(
         f"Turn {turn} saved. Nodes: {len(g.nodes)}, Links: {len(g.links)}"
         + (f" (+{_co_links} same-turn)" if _co_links else "")
-        + (f", pruned: {removed}" if removed else "")
         + _facts_line
         + _episode_note
         # T65: surface the context dynamics — committed switch or pending signal
