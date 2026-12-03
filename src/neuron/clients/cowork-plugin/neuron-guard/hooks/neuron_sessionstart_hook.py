@@ -137,9 +137,9 @@ def _venv_suite():
     return None
 
 
-def installed_slugs() -> set:
-    """Slugs the GME registry reports as installed. Never raises."""
-    out = set()
+def installed_versions() -> dict:
+    """{slug: version} of what the GME registry reports as installed. Never raises."""
+    out = {}
     try:
         for f in _gme_root().glob("*.json"):
             try:
@@ -147,10 +147,80 @@ def installed_slugs() -> set:
             except (OSError, ValueError):
                 continue
             if isinstance(d, dict) and d.get("status") == "installed" and d.get("key"):
-                out.add(d["key"])
+                out[d["key"]] = str(d.get("version") or "")
     except OSError:
         pass
     return out
+
+
+def installed_slugs() -> set:
+    """Slugs the GME registry reports as installed. Never raises."""
+    return set(installed_versions())
+
+
+# Update notice: once a day, the first session asks the public releases of the
+# umbrella repo which tools have a newer version. One anonymous GET, no id sent;
+# it only tells (a line with the release page) and never downloads or installs.
+# GM_NO_UPDATE_CHECK=1 turns it off.
+RELEASES = "https://api.github.com/repos/recla93/GrayMatterEnvironment/releases?per_page=30"
+_TAG = {"gray-matter": "gray_matter", "neuron": "neuron", "neurag": "neurag"}
+
+
+def _ver(s: str):
+    try:
+        return tuple(int(x) for x in s.split("."))
+    except ValueError:
+        return None
+
+
+def _fetch_releases() -> list:
+    import urllib.request
+    req = urllib.request.Request(RELEASES, headers={
+        "User-Agent": "gray-matter-update-check", "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(req, timeout=2) as r:
+        return json.load(r)
+
+
+def update_notice(versions: dict, fetch=_fetch_releases, stamp=None, today=None) -> str:
+    """A line naming the installed tools that have a newer release, or ''.
+
+    At most one check a day: the date is written BEFORE the request, so an
+    offline day costs one timeout, not one per session. Any failure is silent.
+    """
+    if os.environ.get("GM_NO_UPDATE_CHECK") or not versions:
+        return ""
+    import datetime
+    today = today or datetime.date.today().isoformat()
+    stamp = Path(stamp) if stamp else _gme_root() / "update-check.txt"
+    try:
+        if stamp.read_text(encoding="utf-8").strip() == today:
+            return ""
+    except OSError:
+        pass
+    try:
+        stamp.write_text(today, encoding="utf-8")
+        releases = fetch()
+    except Exception:            # offline, rate limit, bad JSON: no line today
+        return ""
+    newest = {}
+    for r in releases if isinstance(releases, list) else []:
+        if not isinstance(r, dict) or r.get("draft") or r.get("prerelease"):
+            continue
+        for slug, prefix in _TAG.items():
+            tag = str(r.get("tag_name", ""))
+            v = _ver(tag[len(prefix) + 2:]) if tag.startswith(prefix + "-v") else None
+            if v and (slug not in newest or v > newest[slug][0]):
+                newest[slug] = (v, tag[len(prefix) + 2:], r.get("html_url", ""))
+    lines = []
+    for slug, have in sorted(versions.items()):
+        mine = _ver(have)
+        if slug in newest and mine and newest[slug][0] > mine:
+            _, new, url = newest[slug]
+            lines.append("%s %s (installed %s): %s" % (slug, new, have, url))
+    if not lines:
+        return ""
+    return ("Update available - tell the user once, in their language, with the link: "
+            + "; ".join(lines))
 
 
 def owner(installed=None):
@@ -363,10 +433,16 @@ def claim(session_id: str, tmpdir=None) -> bool:
 
 
 def main() -> None:
-    have = installed_slugs()
+    versions = installed_versions()
+    # NeuRAG is paused since 2026-12-02 unless GM_WITH_NEURAG=1 (mirror of
+    # gray_matter.server.paused_subservers): installed but not served, so its
+    # tool must not be announced and its updates not offered.
+    if os.environ.get("GM_WITH_NEURAG") != "1":
+        versions.pop("neurag", None)
+    have = set(versions)
     slug = owner(have)
     if slug and claim(_session_id()):
-        text = handshake(slug, have)
+        text = "\n".join(t for t in (handshake(slug, have), update_notice(versions)) if t)
         if text:
             print(text)
     sys.exit(0)

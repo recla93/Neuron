@@ -72,6 +72,9 @@ function installedSlugs() {
       }
     }
   }
+  // NeuRAG is paused since 2026-12-02 unless GM_WITH_NEURAG=1 (mirror of
+  // gray_matter.server.paused_subservers): not served, so not announced.
+  if (process.env.GM_WITH_NEURAG !== "1") out.delete("neurag");
   return out;
 }
 
