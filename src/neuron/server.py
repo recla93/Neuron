@@ -2491,9 +2491,14 @@ def _fact_hits(query: str, g, k: int, floor: float, delta: float,
         hits = res[:max(len(hits), k)]
     # Outdated progress after the current facts, in their order: a moved, not
     # re-scored list (re-sorting dropped the newer version _with_newer places).
+    # And only into the places the current facts leave free (2026-12-03): 53 of
+    # the 78 progress facts older than a week had still been shown, each one in
+    # the place of a current fact. Never removed: an outdated state comes back
+    # when it is all that answers, or by its #id.
     old = _outdated(g)
     if old:
-        hits = [h for h in hits if h[0]["id"] not in old] + [h for h in hits if h[0]["id"] in old]
+        cur = [h for h in hits if h[0]["id"] not in old]
+        hits = cur + [h for h in hits if h[0]["id"] in old][:max(0, k - len(cur))]
     # `cross`: the recall only (the flash stays in the session's project).
     # It adds, it never takes a place: every fact of the list stays. But it
     # goes where its score puts it, not last: last, the hook's trim cut it on

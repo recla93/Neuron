@@ -1,6 +1,12 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **Outdated progress takes only the places left free.** A progress fact
+  three newer ones on its concepts have overtaken already went after the
+  current facts; it still took a place, and 53 of the 78 progress facts
+  older than a week had been shown. Now it fills only the places the current
+  facts leave; it is never removed, and comes back when it is all that
+  answers, or by its `#id`.
 - **`switch_context` creates a context only when asked.** It was the one way
   a model still made a context out of nothing ('ai', a sentence with a
   colon). It now takes `store_turn`'s gate: an existing context, or
