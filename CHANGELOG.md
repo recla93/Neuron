@@ -1,6 +1,13 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **No plain sqlite3 writer on the live graph.** The auto-switch counter was
+  loaded at every worker start, and saved by `auto` on every call, through a
+  plain writable `sqlite3` connection to the live graph: its close
+  checkpoints and deletes the WAL, after which the engine's `-tshm`
+  describes frames that are gone (likely the 02/12 "set aside as .stale" at
+  a worker start). It now loads read-only and saves through the store's own
+  connection, and only when it changes.
 - **Concepts merge only when they are the same concept.** Measured on the
   live graph (1216 concepts, every pair at cosine >= 0.90 read by hand), a
   merge was right 21/25 at >= 0.95, 24/48 at 0.90-0.95 and 2/12 sampled at

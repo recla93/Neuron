@@ -155,6 +155,19 @@ def test_the_hysteresis_rule_exists_once():
     assert "_signal_domain_switch(" in src
 
 
+def test_the_domain_signal_never_opens_a_second_sqlite3_writer():
+    """The signal lives in the live graph's meta. A plain sqlite3 connection
+    closed on a live libSQL graph deletes its WAL (db.connect_read_only); until
+    2026-12-03 store_turn did that on every turn, auto-switch on or off."""
+    import pathlib
+
+    import neuron.server as srv
+
+    src = pathlib.Path(srv.__file__).read_text(encoding="utf-8")
+    body = src[src.index("def _load_domain_signal"):src.index("def _bootstrap_domain_keywords")]
+    assert "import sqlite3" not in body and "sqlite3.connect(" not in body
+
+
 def test_recording_a_trail_never_breaks_the_switch(reg, monkeypatch):
     """Best-effort by construction: a switch that works is worth more than a
     trail that is written."""

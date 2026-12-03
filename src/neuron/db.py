@@ -705,7 +705,9 @@ def _open_local_engine(path: str):
         ro = connect_read_only(path) if os.path.exists(path) else _sqlite3.connect(":memory:")
         return _ReadOnlyConn(ro, path)
     # Any other failure (the L2 NotFound race, a broken sidecar): nobody else
-    # holds the file, so a writable sqlite3 on it is the single opener.
+    # holds the file, so a writable sqlite3 on it is the single opener. It
+    # reads the libSQL WAL too (checked 2026-12-03: 87 facts held only in a
+    # graph's WAL, read by plain sqlite3), so one opener loses nothing.
     print(f"neuron: local Turso open failed ({last!r}) after retries — degrading "
           f"to sqlite3 for this connection (L2 guard).", file=_sys.stderr)
     return _sqlite3.connect(path)

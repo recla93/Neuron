@@ -352,11 +352,11 @@ register_embed_fn(_get_embedding)  # allow models.py to call embedder
 def _load_domain_signal() -> None:
     """Restore hysteresis counter from the active graph's meta table (survives restart)."""
     try:
-        import sqlite3 as _sq
         db = _active_db_path()
         if not os.path.exists(db):
             return
-        conn = _sq.connect(db)
+        # Read-only: a plain sqlite3 close on a live graph deletes its WAL (db.py).
+        conn = _db.connect_read_only(db)
         domain = conn.execute("SELECT value FROM meta WHERE key='signal_domain'").fetchone()
         count  = conn.execute("SELECT value FROM meta WHERE key='signal_count'").fetchone()
         conn.close()
@@ -370,11 +370,12 @@ def _load_domain_signal() -> None:
 def _save_domain_signal() -> None:
     """Persist hysteresis counter to the active graph's meta table."""
     try:
-        import sqlite3 as _sq
         db = _active_db_path()
         if not os.path.exists(db):
             return
-        conn = _sq.connect(db)
+        # The store's own connection, never a second sqlite3 writer (two-writer
+        # bug: a plain sqlite3 close on a live libSQL graph deletes its WAL).
+        conn = _db.connect(db)
         conn.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", ("signal_domain", _domain_signal.get("domain") or ""))
         conn.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", ("signal_count",  str(_domain_signal.get("count", 0))))
         conn.commit()
@@ -2777,8 +2778,7 @@ async def _tool_auto(arguments: dict, ctx: str, g) -> list[TextContent]:
     g.reinforce_coactivation(extraction.keywords)   # Hebbian (E2.1)
     g.increment_inactivity(set(extraction.keywords))
     removed = g.prune_tangential()
-    _save_domain_signal()
-    _g.save(ctx or None)
+    _g.save(ctx or None)   # the domain signal saves itself when it changes
 
     context_window = _build_context_window(extraction, turn, graph=g)
 
