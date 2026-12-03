@@ -36,21 +36,3 @@ def test_trusted_node_not_absorbed():
     g.consolidate(sim_threshold=0.9, protect_salience=4)
     kws = {nd.keyword for nd in g.nodes}
     assert kws == {"kafka_lungo", "kafka"}                 # nessun merge: protetto
-
-
-def test_introspect_shape():
-    pytest.importorskip("mcp")
-    import asyncio
-    import json
-    import neuron.server as srv
-    from neuron.models import Graph
-    g = Graph(); g.turn_count = 12
-    g.add_node(_node("forte", sal=9, turn=11))
-    g.add_node(_node("fidato", sal=1, trust=3.0, turn=1))
-    out = asyncio.run(srv._tool_introspect({}, "", g))
-    data = json.loads(out[0].text)
-    assert data["nodes"] == 2
-    assert data["strongest_memory"][0]["keyword"] == "forte"
-    assert data["most_trusted"][0]["keyword"] == "fidato"
-    assert data["recent_growth"] == 1                      # cut = 12-10 = 2 → solo 'forte'
-    assert "loop_stats" in data

@@ -23,22 +23,3 @@ def test_expired_tangential_is_readonly():
     g = _graph()
     assert len(g.expired_tangential()) == 1
     assert len(g.links) == 3               # untouched
-
-
-def test_tool_prune_dry_run():
-    pytest.importorskip("mcp")
-    import asyncio
-    import json
-    import neuron.server as srv
-    g = _graph()
-    calls = []
-    class _Spy:
-        def save(self, *a, **k): calls.append(a)
-    old = srv._g; srv._g = _Spy()
-    try:
-        out = asyncio.run(srv._tool_prune({"dry_run": True}, "", g))
-    finally:
-        srv._g = old
-    data = json.loads(out[0].text)
-    assert data["dry_run"] is True and data["would_prune"] == 1
-    assert len(g.links) == 3 and not calls   # niente mutazione, niente save

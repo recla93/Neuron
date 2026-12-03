@@ -600,9 +600,7 @@ async def read_resource(uri) -> list[ReadResourceContents]:
 # tools are upkeep or one-shot admin the loop never needs; they stay callable
 # (dispatch is by name, the CLI and Gray-Matter reach them) but are not
 # announced unless NEURON_TOOLS=all.
-_ADMIN_TOOLS = frozenset({"prune", "consolidate", "dedup", "flash", "reset",
-                          "export", "merge", "introspect",
-                          "vector_search", "summary",
+_ADMIN_TOOLS = frozenset({"consolidate", "export", "merge", "summary",
                           # 2026-11-08, the loop no longer needs them: pre_turn
                           # covers get_context, supersedes replaces a fact,
                           # confirm(confidence<0) refutes, GM calls forgotten
@@ -612,7 +610,7 @@ _ADMIN_TOOLS = frozenset({"prune", "consolidate", "dedup", "flash", "reset",
                           # model sees pre_turn, store_turn, switch_context. help/skill
                           # cost a call per session, explicit confirm was used 1% of
                           # the time (ledger), status/list_contexts are upkeep.
-                          "status", "help", "skill", "confirm", "list_contexts",
+                          "status", "help", "confirm", "list_contexts",
                           # 2026-11-28: retiring takes memory away: the user's
                           # call (gray-matter gm-neuron retire), not the loop's.
                           "retire"})
@@ -638,7 +636,7 @@ def _all_tools() -> list[Tool]:
                 "Current graph state: nodes, links, health, configuration. Safe first "
                 "call to see if the memory holds anything. New to Neuron? The core "
                 "workflow is a 2-step loop each substantive turn: pre_turn (before) then "
-                "store_turn (after); call `help` or skill(name='playbook') for the "
+                "store_turn (after); call `help` or read the neuron://skill/playbook resource for the "
                 "full playbook."
             ),
             inputSchema={"type": "object", "properties": {}},
@@ -903,34 +901,9 @@ def _all_tools() -> list[Tool]:
             },
         ),
         Tool(
-            name="vector_search",
-            description="Semantic vector search. Find similar keywords via Turso vector_distance_cos or a Python cosine fallback (384-dim fastembed embeddings, NS_EMBED_MODEL).",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "keywords": {
-                        "type": "array", "items": {"type": "string"},
-                        "description": "Query keywords for vector search",
-                    },
-                    "top_n": {
-                        "type": "integer", "description": "Number of results (default 8)", "default": 8,
-                    },
-                    "context": {"type": "string", "description": "Context path (e.g. java/spring). Defaults to active context.", "default": ""},
-                },
-                "required": ["keywords"],
-            },
-        ),
-        Tool(
             name="summary",
             description="Textual graph summary: top keywords, recent links, health, forgotten concepts",
             inputSchema={"type": "object", "properties": {}},
-        ),
-        Tool(
-            name="introspect",
-            description="Neuron self-model (C3): what the memory knows about itself — strongest/most-trusted concepts, recent growth, weakest domain, loop compliance. JSON.",
-            inputSchema={"type": "object", "properties": {
-                "context": {"type": "string", "description": "Context path. Defaults to active context.", "default": ""},
-            }},
         ),
         Tool(
             name="forgotten",
@@ -958,17 +931,6 @@ def _all_tools() -> list[Tool]:
             },
         ),
         Tool(
-            name="prune",
-            description="Force prune inactive tangential links",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "context": {"type": "string", "description": "Context path (e.g. java/spring). Defaults to active context.", "default": ""},
-                    "dry_run": {"type": "boolean", "description": "Preview: list what would be pruned without deleting", "default": False},
-                },
-            },
-        ),
-        Tool(
             name="consolidate",
             description=("Consolidate the graph: merge near-duplicate concepts (cosine). "
                          "drop_orphans=true ALSO archives low-salience nodes with no active link — "
@@ -985,28 +947,6 @@ def _all_tools() -> list[Tool]:
                     "confirm_mass_drop": {"type": "boolean", "description": "Allow a drop above 20% of the nodes (default false).", "default": False},
                     "sim_threshold": {"type": "number", "description": "Cosine threshold for merging (default 0.95).", "default": 0.95},
                 },
-            },
-        ),
-        Tool(
-            name="dedup",
-            description="Toggle keyword deduplication, or set it explicitly with enable=true/false. Output reports the resulting ON/OFF state.",
-            inputSchema={"type": "object", "properties": {"enable": {"type": "boolean", "description": "Set explicitly. Omit to toggle."}}},
-        ),
-        Tool(
-            name="flash",
-            description="Toggle semantic flashbacks",
-            inputSchema={"type": "object", "properties": {}},
-        ),
-        Tool(
-            name="reset",
-            description="Reset the graph and start over. DESTRUCTIVE & irreversible: requires confirm=true.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "confirm": {"type": "boolean", "description": "Must be true to actually wipe the graph. Without it, reset refuses."},
-                    "context": {"type": "string", "description": "Context path (e.g. java/spring). Defaults to active context.", "default": ""},
-                },
-                "required": ["confirm"],
             },
         ),
         Tool(
@@ -1126,23 +1066,8 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="help",
-            description="Show every Neuron command (one line each) plus how to use Neuron well. Call once at the start if unsure; full playbook: call skill(name='playbook').",
+            description="Show every Neuron command (one line each) plus how to use Neuron well. Call once at the start if unsure; full playbook: the neuron://skill/playbook resource.",
             inputSchema={"type": "object", "properties": {}},
-        ),
-        Tool(
-            name="skill",
-            description="Return the FULL text of a Neuron skill/playbook on demand — token-cheap, fetch it only when you need the details. Use after the compact opener to load the complete workflow or curation rules.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "name": {
-                        "type": "string",
-                        "enum": _SKILL_NAMES,
-                        "description": "Which skill: playbook (the full PRE/POST workflow) or curated (clean-graph patterns).",
-                        "default": "playbook",
-                    },
-                },
-            },
         ),
     ]
 
@@ -1378,15 +1303,6 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
 
 async def _tool_help(arguments: dict, ctx: str, g) -> list[TextContent]:
     return [TextContent(type="text", text=HELP_TEXT)]
-
-
-async def _tool_skill(arguments: dict, ctx: str, g) -> list[TextContent]:
-    which = arguments.get("name", "playbook")
-    meta = _SKILLS.get(f"neuron://skill/{which}")
-    if meta is None:
-        valid = ", ".join(k.rsplit("/", 1)[1] for k in _SKILLS)
-        return [TextContent(type="text", text=f"Unknown skill '{which}'. Available: {valid}.")]
-    return [TextContent(type="text", text=_read_skill(meta["parts"]))]
 
 
 async def _tool_status(arguments: dict, ctx: str, g) -> list[TextContent]:
@@ -2011,49 +1927,6 @@ async def _tool_find_candidates(arguments: dict, ctx: str, g) -> list[TextConten
     return [TextContent(type="text", text="\n".join(lines))]
 
 
-async def _tool_vector_search(arguments: dict, ctx: str, g) -> list[TextContent]:
-    keywords = arguments["keywords"]
-    top_n = min(arguments.get("top_n", 8), 20)
-    if not g.nodes:
-        return [TextContent(type="text", text="No nodes in graph.")]
-    results = _search_embeddings(keywords, top_n, graph=g)
-    if not results:
-        return [TextContent(type="text", text="No results.")]
-    engine_tag = _db.ENGINE_NAME if TURSO_ENGINE else "Python"
-    lines = [f"Vector search for {keywords} ({VECTOR_DIM}dim, {engine_tag}):"]
-    for kw, score in results:
-        nd = g.get_node(kw)
-        extra = ""
-        if nd:
-            extra = f"  salience={nd.salience}  turn={nd.turn}"
-        lines.append(f"  {kw:20s}  cos={score:.4f}{extra}")
-    return [TextContent(type="text", text="\n".join(lines))]
-
-
-async def _tool_introspect(arguments: dict, ctx: str, g) -> list[TextContent]:
-    """C3 — auto-comprensione: aggrega stats che il grafo già traccia (~30 righe)."""
-    def _top(key, n=3):
-        return [{"keyword": nd.keyword, "salience": nd.salience,
-                 "trust": round(nd.trust, 2)}
-                for nd in sorted(g.nodes, key=key, reverse=True)[:n] if key(nd) > 0]
-    recent_cut = max(0, g.turn_count - 10)
-    by_domain: dict[str, list[int]] = {}
-    for nd in g.nodes:
-        by_domain.setdefault(nd.domain or "general", []).append(nd.salience)
-    weakest = min(by_domain.items(), key=lambda kv: sum(kv[1]) / len(kv[1]),
-                  default=(None, []))[0] if by_domain else None
-    out = {
-        "context": g and (ctx or _g.active),
-        "nodes": len(g.nodes), "links": len(g.links), "turns": g.turn_count,
-        "strongest_memory": _top(lambda nd: nd.salience),
-        "most_trusted": _top(lambda nd: nd.trust),
-        "recent_growth": len([nd for nd in g.nodes if nd.turn >= recent_cut]),
-        "weakest_area": weakest,
-        "loop_stats": dict(_loop_stats),
-    }
-    return [TextContent(type="text", text=json.dumps(out, ensure_ascii=False))]
-
-
 async def _tool_summary(arguments: dict, ctx: str, g) -> list[TextContent]:
     ctx_info = f"Context: {_g.active}"
     h = compute_health(g.nodes, g.links, g.pruned_count, g.turn_count)
@@ -2500,19 +2373,6 @@ async def _tool_forgotten(arguments: dict, ctx: str, g) -> list[TextContent]:
 _hubness = _search.hub_excess
 
 
-async def _tool_prune(arguments: dict, ctx: str, g) -> list[TextContent]:
-    if arguments.get("dry_run"):     # F4 — preview, no mutation and no save
-        would = g.expired_tangential()
-        listing = [f"{lk.source} -> {lk.target} ({lk.link_type}, idle {lk.inactive_turns})"
-                   for lk in would[:20]]
-        return [TextContent(type="text", text=json.dumps(
-            {"dry_run": True, "would_prune": len(would), "links": listing},
-            ensure_ascii=False))]
-    removed = g.prune_tangential()
-    _g.save(ctx or None)
-    return [TextContent(type="text", text=f"Pruned {removed} tangential links.")]
-
-
 async def _tool_consolidate(arguments: dict, ctx: str, g) -> list[TextContent]:
     do_merge = arguments.get("merge", True)
     drop = bool(arguments.get("drop_orphans", False))
@@ -2539,28 +2399,6 @@ async def _tool_consolidate(arguments: dict, ctx: str, g) -> list[TextContent]:
         **({"backup": backup} if backup else {}),
         "nodes": len(g.nodes), "links": len(g.links),
     }, ensure_ascii=False))]
-
-
-async def _tool_dedup(arguments: dict, ctx: str, g) -> list[TextContent]:
-    global dedup_enabled
-    want = arguments.get("enable")
-    dedup_enabled = (not dedup_enabled) if want is None else bool(want)
-    state = "ON" if dedup_enabled else "OFF"
-    return [TextContent(type="text", text=f"Keyword deduplication: {state}")]
-
-
-async def _tool_flash(arguments: dict, ctx: str, g) -> list[TextContent]:
-    global flash_enabled
-    flash_enabled = not flash_enabled
-    state = "ON" if flash_enabled else "OFF"
-    return [TextContent(type="text", text=f"Semantic flash: {state}")]
-
-
-async def _tool_reset(arguments: dict, ctx: str, g) -> list[TextContent]:
-    if arguments.get("confirm") is not True:
-        return [TextContent(type="text", text="Refused: reset wipes the whole graph and is irreversible. Pass confirm=true to proceed.")]
-    _g.reset(ctx or None)
-    return [TextContent(type="text", text="Graph reset.")]
 
 
 async def _tool_export(arguments: dict, ctx: str, g) -> list[TextContent]:
@@ -3090,20 +2928,13 @@ async def _tool_merge(arguments: dict, ctx: str, g) -> list[TextContent]:
 
 _HANDLERS = {
     "help": _tool_help,
-    "skill": _tool_skill,
     "status": _tool_status,
     "store_turn": _tool_store_turn,
     "get_context": _tool_get_context,
     "find_candidates": _tool_find_candidates,
-    "vector_search": _tool_vector_search,
     "summary": _tool_summary,
-    "introspect": _tool_introspect,
     "forgotten": _tool_forgotten,
-    "prune": _tool_prune,
     "consolidate": _tool_consolidate,
-    "dedup": _tool_dedup,
-    "flash": _tool_flash,
-    "reset": _tool_reset,
     "export": _tool_export,
     "switch_context": _tool_switch_context,
     "list_contexts": _tool_list_contexts,

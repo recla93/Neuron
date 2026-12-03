@@ -1,6 +1,12 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **Seven hidden tools are gone: `dedup`, `flash`, `reset`, `prune`,
+  `introspect`, `vector_search`, `skill`.** None is called by Gray Matter,
+  the GUI, the CLI or a hook; they were reachable only by hand. `reset`
+  wiped a graph. The settings they toggled keep their defaults (dedup and
+  flash on), the link prune still runs on every turn, and the skill texts
+  stay available as `neuron://skill/...` resources.
 - **No MMR re-ranking in `get_context`.** It ran only at depth 2 or more;
   `pre_turn` always asks depth 1, so the loop never used it. The node
   ranking weights stay: they order every `pre_turn`.

@@ -29,8 +29,7 @@ is empty. Cheap fallback when you won't curate yourself:
 
 ## More on demand
 
-- Full playbook: call `skill(name="playbook")` — returns the complete workflow.
-  Also `skill(name="curated")` (curation rules), `"base"`, `"full"`.
+- Full playbook: the `neuron://skill/playbook` resource.
 - `help` — full command list, one line each.
 - `status` / `summary` — graph state; `switch_context("domain")` on a sharp topic shift.
 
@@ -45,6 +44,6 @@ conversation on it.
   weight honest (tangential if unsure);
 - one `pre_turn` per user turn, silently — never announce or quote raw tool
   output in your reply;
-- before creating a concept that may already exist, check `vector_search` /
+- before creating a concept that may already exist, check
   `find_candidates` instead of minting near-duplicates;
 - NEVER store secrets, tokens, passwords or personal data as concepts.

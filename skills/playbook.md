@@ -273,7 +273,6 @@ Cross-domain links are preserved automatically; the graph inherits from parent c
 | `neuron_confirm` | POST: boost salience of nodes that were actually useful |
 | `neuron_auto` | POST fallback: heuristic extraction from raw text |
 | `neuron_find_candidates` | POST: screen for duplicate keywords before storing |
-| `neuron_vector_search` | Ad-hoc semantic search (no link traversal) |
 | `neuron_summary` | Overview of top nodes and recent links |
 | `neuron_forgotten` | Find concepts not touched in N turns |
 | `neuron_flash` | Enable/disable semantic flash mode |
