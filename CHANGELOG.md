@@ -1,6 +1,14 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **An unknown fact kind no longer loses the call.** The schema listed the
+  kinds as an enum, and clients check it before Neuron sees the call: one
+  `detail`, or a `pending` against a cached older schema, lost every fact
+  of the call (6 times). The kinds stay in the description; an unknown one
+  is stored as `fact` with a note, as it already was.
+- **`store_turn` announces fewer fields.** `keywords`, `domain` and
+  `references` are no longer declared (8, 0 and 0 of 545 calls since 21/11
+  passed them). They are still accepted.
 - **Outdated progress takes only the places left free.** A progress fact
   three newer ones on its concepts have overtaken already went after the
   current facts; it still took a place, and 53 of the 78 progress facts

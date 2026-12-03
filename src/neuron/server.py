@@ -661,7 +661,7 @@ def _all_tools() -> list[Tool]:
                 "Where: habits and facts about the user go to the shared user memory by "
                 "themselves; knowledge true in ANY project (how a language, library or tool "
                 "works) goes to its topic with context=<topic> (python, spring, bash...). "
-                "topic/keywords/links are optional extras. "
+                "topic/links are optional extras. "
                 "Skip on trivial turns (greetings, acknowledgements, yes/no). "
                 "Field limits and pitfalls: `help`."
             ),
@@ -674,8 +674,11 @@ def _all_tools() -> list[Tool]:
                         "items": {
                             "type": "object",
                             "properties": {
-                                "kind": {"type": "string",   # literal: tests read the schema from source; = models.FACT_KINDS
-                                         "enum": ["progress", "decision", "fix", "fact", "idea", "user", "habit", "procedure", "pending"],
+                                # No enum (2026-12-03): the client validates BEFORE the
+                                # handler, so one unknown kind ('detail', or 'pending'
+                                # against a cached older schema) lost the whole call,
+                                # 6 times. _parse_facts stores it as 'fact' with a note.
+                                "kind": {"type": "string",
                                          "description": "progress | decision | fix | fact | idea | user (who the user is, what they want) | habit (how they work) | procedure (steps of a task, in order, proven by an outcome) | pending (a thing left to do: shown at every session start, in the order stored, until a fact closes it with supersedes=<its id>; concept 'blocker' puts it first). A progress fact on concept 'handoff' is the note sessions open with; a new one passes supersedes=<the current handoff's id>, else it is stored as plain progress"},
                                 "text": {"type": "string",
                                          "description": f"One sentence with its why, ideally under {EPISODE_MAX_CHARS} chars. "
@@ -710,18 +713,14 @@ def _all_tools() -> list[Tool]:
                         },
                     },
                     "topic": {"type": "string", "description": "Optional: topic of the turn (3-5 words); defaults to the first fact"},
-                    "keywords": {"type": "array", "items": {"type": "string"}, "description": "Optional: extra concept keywords; the facts' concepts are added"},
-                    "domain": {"type": "string", "default": "general", "description": "Keep 'general'."},
                     "context": {"type": "string", "description": "An existing context (a topic like spring, or a project). With the memory hook, pass the ctx= of the latest recall header: one gateway can serve several sessions, and the default is the newest message's project, not always yours. An unknown name goes to the inbox unless new_context is true."},
                     "new_context": {"type": "boolean", "description": "true to create `context` when it does not exist yet"},
                     # Not declared, still accepted (the schema allows extra
                     # fields): intent, sentiment, entities, tags and the legacy
                     # `episode`. ~2k chars of schema per session for fields the
-                    # loop no longer asks for (2026-11-08, token budget).
-                    "references": {
-                        "type": "array", "items": {"type": "object"},
-                        "description": "Files (project-relative path), URLs or commits this turn touched: {type: file|url|commit, path, description}",
-                    },
+                    # loop no longer asks for (2026-11-08, token budget). Same
+                    # for keywords, domain, references (2026-12-03): 8, 0 and 0
+                    # of 545 calls since 21/11 passed them.
                     "links": {
                         "type": "array", "items": {"type": "object"},
                         "description": "Typed links between concepts: {source, target, link_type: cause-effect|analogy|evolution|contrast|deepening|instance-of, weight: strong|medium|tangential, rationale}",

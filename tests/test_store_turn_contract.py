@@ -90,12 +90,12 @@ def test_the_schema_requires_only_what_the_guidance_sends():
         f"store_turn requires {sorted(required)}: one of the two forms fails"
     )
     assert "facts" in schema["properties"], "the facts field is not offered"
-    # and the fields with a default must stay offered, not vanish
+    # links stays offered; keywords/domain/intent/sentiment/references are
+    # accepted but no longer declared (token budget; 2026-12-03: 8, 0, 8, 0, 0
+    # of 545 calls since 21/11)
     props = schema["properties"]
-    for field in ("domain", "links"):   # intent/sentiment: accepted, no longer declared (token budget)
-        assert field in props, f"'{field}' non è più proponibile al modello"
-        if field != "links":
-            assert "default" in props[field], f"'{field}' opzionale senza default"
+    assert "links" in props, "'links' non è più proponibile al modello"
+    assert not {"keywords", "domain", "references"} & set(props)
 
 
 def test_the_minimal_documented_call_saves_the_turn(_isolated):
@@ -187,7 +187,6 @@ def test_store_turn_declares_where_a_fact_goes():
     default and never runs in a project session): `context` says where a fact
     goes, and a name that does not exist needs `new_context` to be created."""
     props = _schema_of("store_turn")["properties"]
-    assert "switch" not in props["domain"]["description"].lower()
     ctx = props["context"]["description"].lower()
     assert "inbox" in ctx and "new_context" in ctx, ctx
     assert props["new_context"]["type"] == "boolean"
