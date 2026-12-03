@@ -99,4 +99,4 @@ def test_vendored_wheel_matches_the_tree():
              and z.read(n).replace(b"\r\n", b"\n")
              != (gm / n[len("gray_matter/"):]).read_bytes().replace(b"\r\n", b"\n")]
     assert not stale, ("vendored Gray Matter wheel is stale, rebuild it "
-                       "(RELEASE-CHECKLIST 0.2): " + ", ".join(stale[:5]))
+                       "(python tools/vendor_wheel.py): " + ", ".join(stale[:5]))
