@@ -1,6 +1,9 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **No MMR re-ranking in `get_context`.** It ran only at depth 2 or more;
+  `pre_turn` always asks depth 1, so the loop never used it. The node
+  ranking weights stay: they order every `pre_turn`.
 - **The `auto` and `extract` tools are gone.** A zero-token fallback that
   guessed a turn's keywords and domain from raw text, from before facts.
   Hidden since 13/09 and called by nothing; with them go `_auto_link`,

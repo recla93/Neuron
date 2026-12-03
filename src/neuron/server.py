@@ -1313,40 +1313,6 @@ def _resolve_context(
 
     top_nodes = sorted(node_scores.items(), key=lambda x: -x[1])
 
-    # FASE 5.6: MMR diversification at depth>=2 — avoid returning near-duplicate
-    # nodes that all point to the same concept. λ=0.7 favors relevance.
-    if depth >= 2 and len(top_nodes) > 3:
-        try:
-            from neuron.search import _get_embedding as _emb
-            MMR_LAMBDA = 0.7
-            selected: list[tuple[str, float]] = []
-            candidates = list(top_nodes)
-            # Pre-compute embeddings for all candidates
-            _node_vecs: dict[str, list[float]] = {}
-            for kw, _ in candidates[:15]:  # cap at 15 to avoid O(n²) blowup
-                _node_vecs[kw] = _emb(kw)
-            while candidates and len(selected) < 8:
-                best_idx, best_mmr = 0, -float("inf")
-                for i, (kw, score) in enumerate(candidates[:15]):
-                    if kw not in _node_vecs:
-                        continue
-                    # Max similarity to already-selected nodes
-                    max_sim = 0.0
-                    for sel_kw, _ in selected:
-                        if sel_kw in _node_vecs:
-                            vec_a, vec_b = _node_vecs[kw], _node_vecs[sel_kw]
-                            sim = sum(a * b for a, b in zip(vec_a, vec_b))
-                            if sim > max_sim:
-                                max_sim = sim
-                    mmr = MMR_LAMBDA * score - (1 - MMR_LAMBDA) * max_sim
-                    if mmr > best_mmr:
-                        best_mmr = mmr
-                        best_idx = i
-                selected.append(candidates.pop(best_idx))
-            top_nodes = selected + candidates[:max(0, 8 - len(selected))]
-        except Exception:
-            pass  # MMR is best-effort, fall back to original ranking
-
     # Niente modalita' "pattern" (tolta 2026-09-13): misurata su 155 turni reali,
     # 0 previsioni giuste — 400 keyword su 515 viste una volta sola, troppo
     # sparso per una catena di Markov. Il log turns.jsonl resta (store_turn lo
