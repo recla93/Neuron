@@ -21,6 +21,13 @@
   over 40 characters is refused with the reason; existing files still load.
   Backups of such a file get a plain name, and `move_facts` keeps a moved
   fact's date (stamped today, an old progress opened the target's sessions).
+- **Two recall extras nobody used are gone.** The "other contexts:" line was
+  shown 195 times in the Claude Code transcripts and followed by a switch 0
+  times, mostly on one generic word ('ollama' 31, 'merge' 12); the match
+  still feeds the "topic far from" warning (119 shown, 9 switches). The
+  store-time note "#new is similar to #old" (`NEURON_FACT_SIMILAR`) was shown
+  54 times and followed by a `supersedes` 0 times, and its cosine cannot tell
+  a restatement from the next step of one story.
 - **Concepts merge only when they are the same concept.** Measured on the
   live graph (1216 concepts, every pair at cosine >= 0.90 read by hand), a
   merge was right 21/25 at >= 0.95, 24/48 at 0.90-0.95 and 2/12 sampled at

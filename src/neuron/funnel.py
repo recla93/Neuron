@@ -31,7 +31,7 @@ SIGNPOST_BASE = (
     "Skip both only on procedural turns (ack/thanks/yes-no) or when the graph "
     "is empty. Wrong subject for the active context? switch_context first.\n"
     "Rules: 1-5 noun concepts per fact (no verbs/paths); typed links, never self; "
-    "silent pre_turn once per turn; near-duplicate facts are flagged at write; never secrets."
+    "silent pre_turn once per turn; never secrets."
 )
 
 # Skill files shipped inside the wheel (see pyproject package-data). Each is

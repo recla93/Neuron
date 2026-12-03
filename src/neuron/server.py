@@ -150,10 +150,6 @@ PROFILE_MAX_CHARS = _config.env_int("NEURON_PROFILE_MAX_CHARS", 2400)
 # 9 habits and no user fact, and the rule "every proposal states gain, loss,
 # worth it" was the one left out. Every habit goes in, then this many user facts.
 PROFILE_USER_FACTS = _config.env_int("NEURON_PROFILE_USER_FACTS", 6)
-# ADR-015 D6, measured 2026-11-08 on `backend`: 33 pairs of distinct active facts
-# (same kind, a shared concept) top out at 0.73; restated facts 0.92-0.96, a
-# fact and its newer progress 0.64-0.80. 0.75: no false alarm, every restatement.
-FACT_SIMILAR = _config.env_float("NEURON_FACT_SIMILAR", 0.75)
 # ADR-016 D2: a flash is a dormant idea/decision/fix above this floor AND linked
 # to the message (a concept shared with a recalled fact, or named). On
 # bench/recall.json v1, linked, 0.40: 6 of 20 real messages, 0 of 5 off-topic;
@@ -614,7 +610,7 @@ _ADMIN_TOOLS = frozenset({"prune", "consolidate", "dedup", "flash", "reset",
                           "extract", "auto", "export", "merge", "introspect",
                           "vector_search", "summary",
                           # 2026-11-08, the loop no longer needs them: pre_turn
-                          # covers get_context, D6 flags duplicates at write,
+                          # covers get_context, supersedes replaces a fact,
                           # confirm(confidence<0) refutes, GM calls forgotten
                           # itself. ~4.5k chars of schema per session.
                           "get_context", "find_candidates", "dismiss", "recall", "forgotten",
@@ -1741,7 +1737,6 @@ async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
     _canon_kw = {_cur._dup_key(k): k for k in keywords}
     _canon_kw.update({_cur._dup_key(a): t for a, t in _alias.items()})
     _fact_report: list[str] = []
-    _fresh: list[str] = []          # new facts that replace nothing: D6 checks them
     _turn_ids: set = set()          # every fact this turn stored or restated (D8)
     # Who wrote it: the MCP client (GM passes it as `by`; standalone, our own
     # handshake). Until 2026-11-16 every fact said "model": 300 of 319 live.
@@ -1790,8 +1785,6 @@ async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
         _n_restated += bool(rep.get("duplicate"))
         g_kind = tg.facts[rep["id"]]["kind"]
         _turn_ids.add(rep["id"])
-        if not (rep.get("duplicate") or rep.get("superseded") or f["supersedes"]):
-            _fresh.append(rep["id"])
         _fact_report.append(f"#{rep['id']} {g_kind}"
                             + (" (already stored)" if rep.get("duplicate") else "")
                             + (", gist added" if rep.get("gist_added") else "")
@@ -1859,15 +1852,10 @@ async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
                     if (_search._emb_id(_emb), t) not in _search._RECALL_VECS]
             if _new:
                 _search._embed_recall(_emb, _search._emb_id(_emb), _new)
-            # D6: a new fact close to an active one is said, never merged. One
-            # note, the closest: only 3 notes are shown, the others matter too.
-            hits = [(fid, h) for fid in _fresh
-                    if (h := _search._similar_fact(_fact_graph(fid, g), _fact_graph(fid, g).facts[fid], FACT_SIMILAR))]
-            if hits:
-                fid, (o, sim) = max(hits, key=lambda x: x[1][1])
-                _fact_notes.append(
-                    f"#{fid} is similar to #{o['id']} ({sim}): {o['text'][:120]} — if it "
-                    f"replaces it, store it again with supersedes=\"{o['id']}\"")
+            # ADR-015 D6's "#new is similar to #old" note is gone (2026-12-03):
+            # 54 notes in the transcripts, 0 followed by a supersedes, and the
+            # cosine cannot tell a restatement from the next step of one story
+            # (two different experiments scored 0.91).
         except Exception as _e:  # noqa: BLE001
             log.debug("fact vectors at write skipped: %s", _e)
 
@@ -2934,6 +2922,10 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
     # none shared. Here the vector decides similarity, not the string. No link
     # is written: a wrong threshold is fixed with NEURON_CROSS_SIM and the
     # graph never notices.
+    # Not printed any more: the "other contexts:" line was shown 195 times in the
+    # Claude Code transcripts up to 2026-12-03 and followed by a switch 0 times,
+    # mostly on one generic word ('ollama' 31, 'merge' 12, 'push'). The match
+    # still feeds the "topic far from" warning below (119 shown, 9 switches).
     _cross: list = []
     try:
         if search_kws_pt:          # the function checks the flag itself
@@ -2941,9 +2933,6 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
                 _get_embedding(" ".join(sorted(search_kws_pt))),
                 _g.active, GRAPHS_DIR,
                 words=set(re.findall(r"\w+", " ".join(map(str, search_kws_pt)).lower())))
-            if _cross:
-                parts_pt.append("other contexts: " + " | ".join(
-                    f"[{c}] {kw} ({sim:.2f})" for c, kw, sim in _cross))
     except Exception as _e:  # noqa: BLE001 — a recall extra, never fatal
         log.debug("cross-context recall skipped: %s", _e)
 

@@ -92,7 +92,7 @@ function memoryBlock(key, withKnowledge, recallWired) {
     "for what is worth not repeating: progress, decisions, fixes, details, ideas, the user and their habits; not what git or the project files already record (commits, test runs, file contents).\n" +
     "Concepts = 1-5 NOUNS per fact (no verbs/paths); an update passes " +
     "supersedes=<#id>; links typed, never a " +
-    "self-link; a near-duplicate fact is flagged when stored; never store " +
+    "self-link; never store " +
     "secrets or tokens.\n" +
     (withKnowledge
       ? "Knowledge base: knowledge_query(query) when the question touches " +
