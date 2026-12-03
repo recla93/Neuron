@@ -14,6 +14,8 @@ $ErrorActionPreference = "Stop"
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 # setuptools reuses build/lib and never drops a file deleted from the source: wipe it so the wheel matches the source.
 Remove-Item -Recurse -Force (Join-Path $Here "build") -ErrorAction SilentlyContinue
+# Python 3.11+: never import from the folder the installer was started in. Run from the repo, `-m` read neurag/ there (1.9.3) instead of the installed package (1.9.2) and wrote that into the registry (03/12).
+$env:PYTHONSAFEPATH = "1"
 
 # 0) Parse flags. Default: install with GM (gateway mode). --no-gm = standalone.
 $WantGm = $true; $Mode = "gateway"
@@ -562,7 +564,7 @@ foreach ($gm in @((Join-Path $Here "gray_matter"), (Join-Path (Split-Path -Paren
 # Bump with every GM release (RELEASE-CHECKLIST): a stale default here clones an
 # old GM whose pins may not match this Neuron, which is exactly the venv skew the
 # pip check in GM's installer now reports.
-$GmVersion = if ($env:GM_VERSION) { $env:GM_VERSION } else { "1.11.0" }
+$GmVersion = if ($env:GM_VERSION) { $env:GM_VERSION } else { "1.12.0" }
 $GmRepo    = if ($env:GM_REPO)    { $env:GM_REPO }    else { "recla93/gray-matter" }
 $GmSha256  = $env:GM_SHA256          # optional: pin the release zip checksum
 

@@ -1,6 +1,19 @@
 # Changelog — Neuron
 
-## Unreleased
+## 7.1.0 (2026-12-03)
+- **A daily update notice** in the session-start hook (shipped by Neuron, the
+  same file in every client): once a day the first session names the
+  installed tools that have a newer release, with the release page. One
+  anonymous GET, silent offline, never downloads or installs;
+  `GM_NO_UPDATE_CHECK=1` turns it off.
+- **A paused NeuRAG is not announced** by the session-start hook or the
+  OpenCode handshake: `knowledge_query` is offered only with
+  `GM_WITH_NEURAG=1`, the gateway's own rule.
+- **A stale `build/` no longer ships deleted modules.** After the removals
+  below a local install still put `engine.py` and `modes.py` back into the
+  venv, from setuptools' old `build/lib`. The installers remove it first,
+  and set `PYTHONSAFEPATH=1` so no Python they start imports from the folder
+  they were launched in.
 - **A link to no node goes at load.** A copy of nodes between contexts
   (26/11) carried 38 links whose ends never arrived (graymatter 34, default
   3, studio/bash 1). Loading a graph now drops a link with an end that is no
