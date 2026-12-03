@@ -153,6 +153,8 @@ def main(argv=None) -> int:
         from neuron.config import graphs_dir as _graphs_dir
         graphs_dir = os.environ.get("NS_GRAPHS_DIR") or _graphs_dir()
         graphs_dir = os.path.normpath(graphs_dir)
+        if not args.dry_run and _db.refuse_while_in_use(graphs_dir):
+            return 2
         paths = _discover_local_dbs(graphs_dir, args.context, args.db)
         if not paths:
             print(f"Nessun DB trovato in {graphs_dir} (contesto={args.context}).", file=sys.stderr)

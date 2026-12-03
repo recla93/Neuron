@@ -82,6 +82,9 @@ def main(argv=None) -> int:
     ap.add_argument("--apply", action="store_true", help="write (default: dry run)")
     a = ap.parse_args(argv)
     from neuron import config
+    from neuron import db as _db
+    if a.apply and _db.refuse_while_in_use(config.graphs_dir()):
+        return 2
     r = rename(config.graphs_dir(), a.old, a.new, a.apply)
     print(r)
     if not a.apply and "error" not in r:

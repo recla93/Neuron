@@ -16,6 +16,10 @@
   the session's context, or the shared pointer) and the fact ids. Until now
   nothing recorded it, so the rate of facts in the wrong context could not be
   measured.
+- **Offline scripts refuse to write while the graphs are open elsewhere.**
+  `move_facts`, `rename_context` and `reembed` check for another process
+  holding a graph file (Windows) before writing: a running daemon would
+  write the moved rows back, and its lock stopped a script only halfway.
 - **No plain sqlite3 writer on the live graph.** The auto-switch counter was
   loaded at every worker start, and saved by `auto` on every call, through a
   plain writable `sqlite3` connection to the live graph: its close

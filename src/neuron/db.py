@@ -619,6 +619,28 @@ def _held_elsewhere(file: str) -> bool:
     return False
 
 
+def graphs_in_use(graphs_dir: str) -> list:
+    """The graph files another process holds open (Windows; [] elsewhere).
+    Offline scripts call it before writing: a running daemon keeps its graphs
+    in memory and would write the moved rows back, and its lock refused the
+    script's write only halfway through (2026-12-03 review)."""
+    import glob
+    if os.name != "nt":
+        return []
+    return [os.path.basename(f) for f in sorted(glob.glob(os.path.join(graphs_dir, "graph_*.db")))
+            if _held_elsewhere(f)]
+
+
+def refuse_while_in_use(graphs_dir: str) -> bool:
+    """True (and says why on stderr) when a script must not write now."""
+    held = graphs_in_use(graphs_dir)
+    if held:
+        import sys as _sys
+        print(f"refused: {', '.join(held)} open in another process (the Gray Matter "
+              f"daemon?). Stop it first: gray-matter stop", file=_sys.stderr)
+    return bool(held)
+
+
 def _set_aside_stale_tshm(path: str) -> bool:
     """Move a stale ``-tshm`` sidecar out of the way; True if one was moved.
 

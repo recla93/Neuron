@@ -1,7 +1,10 @@
 """scripts/move_facts.py: a fact changes graph with its concepts and links, and
 leaves the source; a dry run writes nothing."""
 import importlib.util
+import os
 import pathlib
+
+import pytest
 
 from neuron.registry import GraphRegistry
 
@@ -111,3 +114,18 @@ def test_triage_proposes_a_home_only_with_a_clear_lead(tmp_path):
     embed = lambda t: next(v for k, v in vec.items() if t.endswith(k))   # noqa: E731
     rows = {r["text"]: r["to"] for r in T.propose(GraphRegistry(str(tmp_path)), "inbox", set(), embed, 0.5, 0.05)}
     assert rows == {"about spring": "spring", "about both": ""}
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the open-handle probe is Windows only")
+def test_a_script_refuses_to_write_while_a_graph_is_open_elsewhere(tmp_path, monkeypatch):
+    """2026-12-03: a running daemon holds its graphs in memory and writes moved
+    rows back; its lock refused a script's write only halfway through."""
+    from neuron import db
+    path = tmp_path / "graph_backend.db"
+    path.write_bytes(b"not opened by anyone")
+    monkeypatch.setenv("NS_GRAPHS_DIR", str(tmp_path))
+    assert db.graphs_in_use(str(tmp_path)) == []
+    with open(path, "rb"):                     # stands in for the daemon's handle
+        assert db.graphs_in_use(str(tmp_path)) == ["graph_backend.db"]
+        assert M.main(["--kinds", "habit", "--to", "user", "--apply"]) == 2
+    assert path.read_bytes() == b"not opened by anyone"

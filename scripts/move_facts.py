@@ -155,8 +155,11 @@ def main(argv=None) -> int:
     ap.add_argument("--retire", action="store_true",
                     help="with --nodes: graveyard the copied nodes no source fact uses any more")
     a = ap.parse_args(argv)
+    from neuron import config
+    from neuron import db as _db
+    if a.apply and _db.refuse_while_in_use(config.graphs_dir()):
+        return 2
     if a.nodes:
-        from neuron import config
         from neuron.registry import GraphRegistry
         reg = GraphRegistry(graphs_dir=config.graphs_dir())
         dst = a.to.lower().strip("/")
@@ -169,7 +172,6 @@ def main(argv=None) -> int:
     ids = {i.strip().lstrip("#") for i in a.ids.split(",") if i.strip()}
     if not (kinds or ids):
         ap.error("give --kinds or --ids")
-    from neuron import config
     from neuron.registry import GraphRegistry
     reg = GraphRegistry(graphs_dir=config.graphs_dir())
     dst = a.to.lower().strip("/")
