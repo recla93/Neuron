@@ -76,14 +76,12 @@ Neuron/
 │       ├── funnel.py          # Signpost + skill registry (the "door")
 │       ├── clients.py         # Cross-platform client registration engine
 │       ├── setup.py / manage.py / init.py  # `neuron setup|manage|register|doctor` CLIs
-│       └── engine.py          # Standalone CLI engine for run_interactive.py — NOT production
 ├── tests/
 │   ├── __init__.py
 │   ├── conftest.py
 │   ├── test_core.py           # Core/unit tests
 │   └── test_server.py         # MCP server smoke tests
 ├── scripts/
-│   ├── run_interactive.py     # Interactive CLI chat (6 LLM providers)
 │   ├── run_mcp.bat            # Windows MCP stdio launcher
 │   ├── check.ps1              # Dependency check + repair
 │   ├── neuron-summary.ps1     # Terminal graph summary
@@ -121,10 +119,6 @@ Neuron/
 | `fastembed>=0.5.0,<1.0` | yes | 384-dim semantic embedding |
 | `pyturso==0.8.3` | yes | Local Turso DB engine (vector_distance_cos); on Windows with multi-process WAL (`db.TURSO_OPEN_KW`) |
 | `libsql-client>=0.3.1` | no (`neuron[cloud]`) | Real Turso cloud DB, used when `TURSO_DATABASE_URL`/`TURSO_AUTH_TOKEN` are set |
-| `ollama` | no | LLM provider for chat mode |
-| `openai` | no | LLM provider for chat mode |
-| `anthropic` | no | LLM provider for chat mode |
-| `google-generativeai` | no | LLM provider for chat mode |
 
 All database access in the codebase goes through `neuron.db` (`connect()` /
 `connect_local()`), which picks the engine tier: remote Turso cloud > local
@@ -132,7 +126,6 @@ pyturso engine > stdlib sqlite3. There is no other sqlite3-direct code path
 left — `models.py` (graph persistence), `server.py` (vector search) and the
 dev scripts under `scripts/` all use it.
 
-The MCP server runs with only the first 3. The LLM providers are only for `run_interactive.py`.
 
 ## Vector Embeddings
 

@@ -5,7 +5,7 @@ The remote (Turso Cloud) client has no `executescript`, so
 semicolon inside a `--` comment split the statement that contained it, and the
 engine got "incomplete input" — a table silently missing from the schema.
 
-Neuron's own schemas (`models.py`, `engine.py`) carry no SQL comments, so this
+Neuron's own schema (`models.py`) carries no SQL comments, so this
 never fired here. It fired in NeuRAG, whose `db.py` is the keep-in-sync port of
 this file, the first time a column got commented. The defect was latent on this
 side, which is worse than broken: it waits for whoever documents a column.
@@ -49,7 +49,7 @@ def test_neurons_own_schemas_survive_the_split():
 
     root = Path(__file__).resolve().parents[1] / "src" / "neuron"
     found = 0
-    for f in ("models.py", "engine.py"):
+    for f in ("models.py",):
         src = (root / f).read_text(encoding="utf-8")
         for m in re.finditer(r'executescript\("""(.*?)"""', src, re.S):
             found += 1
@@ -57,7 +57,7 @@ def test_neurons_own_schemas_survive_the_split():
                 assert stmt.count("(") == stmt.count(")"), f"{f}: {stmt[:80]}"
                 assert stmt.upper().startswith(("CREATE", "INSERT", "PRAGMA",
                                                 "ALTER", "DROP")), stmt[:80]
-    assert found >= 2, "schema scripts moved — this test is no longer looking at them"
+    assert found >= 1, "schema script moved — this test is no longer looking at them"
 
 
 if __name__ == "__main__":

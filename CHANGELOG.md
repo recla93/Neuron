@@ -1,6 +1,9 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **`engine.py` and `scripts/run_interactive.py` are gone.** A standalone
+  chat engine with its own graph and six LLM clients (1362 lines) that
+  nothing else imported: the MCP server never used it.
 - **An unknown fact kind no longer loses the call.** The schema listed the
   kinds as an enum, and clients check it before Neuron sees the call: one
   `detail`, or a `pending` against a cached older schema, lost every fact
