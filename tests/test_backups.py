@@ -152,3 +152,55 @@ def test_a_graph_hidden_in_an_ntfs_stream_still_gets_a_plain_backup(tmp_path):
     assert c.execute("SELECT count(*) FROM nodes").fetchone()[0] == 4
     c.close()
 
+
+def test_a_failed_save_rolls_back_and_keeps_the_graveyard(tmp_path, monkeypatch):
+    """2026-12-03 write review: the local engine's connection is cached and its
+    close() does nothing, so a failed save left its transaction open for the
+    next one to commit (rollback ran only on the remote tier); and the
+    graveyard buffer was emptied before the commit, so a failed save lost it."""
+    from neuron import db
+    from neuron.models import Graph, Node
+
+    path = str(tmp_path / "graph_ai.db")
+    g = Graph()
+    g.add_node(Node(keyword="alpha", turn=1, topic="t", domain="general", sentiment="neutral"))
+    g.save_sqlite(path, context="ai")
+
+    real = db.connect
+    calls = []
+
+    class _Cached:                        # like db._CachedLocalConn: close() keeps it open
+        def __init__(self, c):
+            self._c = c
+
+        def rollback(self):
+            calls.append("rollback")
+            self._c.rollback()
+
+        def close(self):
+            pass
+
+        def __getattr__(self, name):
+            return getattr(self._c, name)
+
+    monkeypatch.setattr(db, "connect", lambda p: _Cached(real(p)))
+    g._graveyard.append({"keyword": "gone", "salience": 0, "domain": "general",
+                         "reason": "test", "turn": 2})
+    g._dirty = True
+    boom = RuntimeError("disk full")
+
+    def _fail(*_a, **_k):
+        raise boom
+    monkeypatch.setattr(g, "_save_facts", _fail)
+    with pytest.raises(RuntimeError):
+        g.save_sqlite(path, context="ai")
+    assert calls == ["rollback"], "a failed local save must roll back"
+    assert [e["keyword"] for e in g._graveyard] == ["gone"], "the graveyard survives a failed save"
+
+    monkeypatch.undo()
+    g._dirty = True
+    g.save_sqlite(path, context="ai")
+    c = sqlite3.connect(path)
+    assert c.execute("SELECT keyword FROM _graveyard").fetchall() == [("gone",)]
+    c.close()
+    assert g._graveyard == []

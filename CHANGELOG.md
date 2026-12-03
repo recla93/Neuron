@@ -8,6 +8,12 @@
   describes frames that are gone (likely the 02/12 "set aside as .stale" at
   a worker start). It now loads read-only and saves through the store's own
   connection, and only when it changes.
+- **A failed save applies nothing and loses nothing.** On the local tier the
+  engine's connection is cached and its `close()` does nothing, but the
+  rollback after a failed save ran only on the remote tier: the open
+  transaction was committed by the next save. And the graveyard buffer was
+  emptied before the commit, so archived nodes were lost when the save
+  failed after it. Both are now done after the commit / on every tier.
 - **A context name must be a file name.** A model passed a sentence with a
   colon as a context; on NTFS the colon opened an alternate data stream, so
   that graph (57 facts, 22-23/11) lived inside a 0-byte file, out of reach of

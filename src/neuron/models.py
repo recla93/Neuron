@@ -1891,7 +1891,8 @@ class Graph:
             else:
                 conn.executemany("INSERT OR REPLACE INTO meta VALUES (?,?)", session_meta)
 
-            # Flush archived nodes (E1.2/E1.3) — recoverable, then clear the buffer.
+            # Flush archived nodes (E1.2/E1.3) — recoverable. The buffer is cleared
+            # only after the commit: cleared here, a save failing below lost them.
             # The _graveyard table is created in _create_store_schema, so this is a
             # plain INSERT (no per-save DDL inside the transaction).
             if self._graveyard:
@@ -1901,7 +1902,6 @@ class Graph:
                     [(context, e["keyword"], int(e.get("salience", 0)), e.get("domain", ""),
                       e.get("reason", ""), int(e.get("turn", 0))) for e in self._graveyard],
                 )
-                self._graveyard = []
 
             self._save_facts(conn, context)
 
@@ -1930,19 +1930,21 @@ class Graph:
                                  write_vectors=write_vectors)
 
             conn.commit()
+            self._graveyard = []
             self._reset_tracking()
             # New baseline: our in-memory salience is now what we've persisted our
             # delta against. The store may hold a higher value (concurrent adds);
             # that reconciles on the next load. Deltas are always relative to here.
             self._snapshot_salience()
         except Exception:
-            # Discard the buffered remote transaction so a failed save applies
-            # nothing (next turn re-sends the still-dirty state).
-            if _db.REMOTE_TURSO:
-                try:
-                    conn.rollback()
-                except Exception:
-                    pass
+            # Discard the transaction so a failed save applies nothing (next turn
+            # re-sends the still-dirty state). On every tier: the local engine's
+            # connection is cached and its close() does nothing, so a half-written
+            # transaction left open was committed by the next save.
+            try:
+                conn.rollback()
+            except Exception:
+                pass
             raise
         finally:
             conn.close()
