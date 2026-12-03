@@ -22,7 +22,7 @@ log = logging.getLogger("neuron.server")
 __all__ = [
     "cli", "main", "call_tool", "list_tools", "list_resources", "read_resource",
     "validate_turn_input", "GRAPHS_DIR", "INTENT_SALIENCE", "RANK_WEIGHTS",
-    "CONSOLIDATE_EVERY", "TOPIC_SHIFT_THRESHOLD", "NS_EMBED_MODEL",
+    "CONSOLIDATE_EVERY", "NS_EMBED_MODEL",
 ]
 
 from fastembed import TextEmbedding
@@ -36,7 +36,7 @@ from neuron.extraction import (
     DOMAIN_ALIASES, DOMAIN_KEYWORDS, ENTITY_EXCLUDE, ExtractionResult,
     INTENT_PATTERNS, KEYWORD_MAX_LENGTH, KEYWORD_PATTERN, STOP_WORDS,
     SENTIMENT_NEGATIVE, SENTIMENT_POSITIVE, SENTIMENT_URGENT,
-    SemanticExtractor, TOPIC_MAX_LENGTH, _auto_extract, _fold_accents,
+    SemanticExtractor, TOPIC_MAX_LENGTH, _fold_accents,
 )
 TURSO_ENGINE = _db.LOCAL_TURSO_ENGINE
 
@@ -244,15 +244,10 @@ def _clamp_float(raw, default: float, lo: float, hi: float) -> float:
 # ---------------------------------------------------------------------------
 
 
-
-
-
-
 # ---------------------------------------------------------------------------
-# Topic shift detection and auto-linking
+# Implicit confirm and the stimulus engine
 # ---------------------------------------------------------------------------
 
-TOPIC_SHIFT_THRESHOLD = _config.env_float("NEURON_TOPIC_SHIFT_THRESHOLD", 0.3)
 # Implicit confirm (2026-09-12): trust added to a surfaced node that the model
 # brings back as a keyword of the very next store_turn. introspect showed the
 # two halves of the loop never meeting — the most salient nodes at trust 0.0,
@@ -266,7 +261,7 @@ IMPLICIT_CONFIRM = _config.env_float("NEURON_IMPLICIT_CONFIRM", 0.25)
 # keep working; config/state (thresholds, flash_enabled, _g) stays on this
 # module and is resolved by neuron.stimulus at call time.
 from neuron.stimulus import (  # noqa: E402
-    _auto_link, _build_context_window, _detect_topic_shift, _keyword_overlap,
+    _build_context_window, _keyword_overlap,
 )
 
 
@@ -290,8 +285,7 @@ _embedder: TextEmbedding | None = None
 _embed_dim_checked = False
 
 # Per-process embedding cache. Within a single turn the SAME keywords get
-# embedded again and again — _refine_domain, _auto_link (one query per keyword),
-# the cross-domain loop, and _build_context_window all re-embed the current
+# embedded again and again — recall, stimulus and _build_context_window re-embed the current
 # keywords. Caching collapses those to one model call per distinct text. The key
 # includes the embedder identity so swapping the model (tests, re-embed) misses
 # stale vectors. Bounded with cheap FIFO-ish eviction to keep memory flat.
@@ -329,7 +323,7 @@ _vector_sql_ok = True
 # import X` and every `_srv.X` monkeypatch keep working unchanged (ADR-006).
 from neuron.search import (  # noqa: E402
     _embed_one, _get_embedder, _get_embedding,
-    _normalize_domain, _refine_domain, _search_embeddings, _search_recall,
+    _normalize_domain, _search_embeddings, _search_recall,
     _sqlite_usable, cross_context_matches,
 )
 from neuron import search as _search  # noqa: E402 — hub_excess / hub_penalty
@@ -607,7 +601,7 @@ async def read_resource(uri) -> list[ReadResourceContents]:
 # (dispatch is by name, the CLI and Gray-Matter reach them) but are not
 # announced unless NEURON_TOOLS=all.
 _ADMIN_TOOLS = frozenset({"prune", "consolidate", "dedup", "flash", "reset",
-                          "extract", "auto", "export", "merge", "introspect",
+                          "export", "merge", "introspect",
                           "vector_search", "summary",
                           # 2026-11-08, the loop no longer needs them: pre_turn
                           # covers get_context, supersedes replaces a fact,
@@ -1013,36 +1007,6 @@ def _all_tools() -> list[Tool]:
                     "context": {"type": "string", "description": "Context path (e.g. java/spring). Defaults to active context.", "default": ""},
                 },
                 "required": ["confirm"],
-            },
-        ),
-        Tool(
-            name="extract",
-            description="Automatic semantic extraction from text: keyword, topic, domain, intent, sentiment, entities. Heuristic (0 token) — no LLM extraction.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "text": {
-                        "type": "string",
-                        "description": "Text to analyze (user message)",
-                    },
-                    "context": {"type": "string", "description": "Context path (e.g. java/spring). Defaults to active context.", "default": ""},
-                },
-                "required": ["text"],
-            },
-        ),
-        Tool(
-            name="auto",
-            description="POST fallback (0-token): one-shot extract + topic-shift + auto-link + save. Prefer a curated store_turn when you can pick the concepts yourself; use auto only for throwaway turns.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "text": {
-                        "type": "string",
-                        "description": "User message to analyze and archive",
-                    },
-                    "context": {"type": "string", "description": "Context path (e.g. java/spring). Defaults to active context.", "default": ""},
-                },
-                "required": ["text"],
             },
         ),
         Tool(
@@ -2637,174 +2601,6 @@ async def _tool_export(arguments: dict, ctx: str, g) -> list[TextContent]:
     return [TextContent(type="text", text=json.dumps(g.export(), ensure_ascii=False, indent=2))]
 
 
-async def _tool_extract(arguments: dict, ctx: str, g) -> list[TextContent]:
-    text = arguments["text"]
-    result = await _auto_extract(text)
-    return [TextContent(type="text", text=json.dumps({
-        "topic": result.topic,
-        "keywords": result.keywords,
-        "entities": result.entities,
-        "domain": result.domain,
-        "intent": result.intent,
-        "sentiment": result.sentiment,
-        "tags": result.tags,
-    }, ensure_ascii=False, indent=2))]
-
-
-async def _tool_auto(arguments: dict, ctx: str, g) -> list[TextContent]:
-    text = arguments["text"][:3000]  # truncate: embedding is effective up to ~3k chars
-    extraction = await _auto_extract(text)
-    shift_detected, overlap = _detect_topic_shift(extraction.keywords, graph=g)
-    # normalize domain via aliases, refine if general
-    domain = _normalize_domain(extraction.domain)
-    alt_domains: list[str] = []
-    if domain == "general":
-        refined, alt = _refine_domain(extraction.keywords)
-        if refined:
-            domain = refined
-            alt_domains = [_normalize_domain(a) for a in alt if _normalize_domain(a) != domain]
-    elif domain in DOMAIN_ALIASES:
-        domain = DOMAIN_ALIASES[domain]
-    tags = list(extraction.tags) + alt_domains
-    extraction = ExtractionResult(
-        topic=extraction.topic, keywords=extraction.keywords,
-        entities=extraction.entities, domain=domain,
-        intent=extraction.intent, sentiment=extraction.sentiment,
-        tags=tags,
-    )
-    # Auto-switch with hysteresis, through the SHARED helper. This used to be an
-    # inline copy of `_signal_domain_switch` — same rules, separately maintained,
-    # and already diverged twice: the copy never called `_save_domain_signal()`,
-    # so a signal counted here was forgotten between turns and the threshold
-    # could not be reached across a restart; and when the switch learned to leave
-    # a cross-context trail, only the shared version got it. Two copies of one
-    # rule drift silently, because nothing fails when they do.
-    switched, pending_domain, pending_turns = _signal_domain_switch(
-        domain, extraction.intent, extraction.keywords)
-    if switched:
-        g = _g.get()          # the freshly activated context graph
-        ctx = domain
-
-    err = validate_turn_input(extraction.keywords, extraction.topic, [], entities=extraction.entities, tags=extraction.tags)
-    if err:
-        return [TextContent(type="text", text=f"Validation error: {err}")]
-
-    g.turn_count += 1
-    turn = g.turn_count
-    new_links = _auto_link(extraction.keywords, turn, graph=g)
-
-    # cross-domain linking: also search alternative domain contexts for similar nodes
-    for alt_dom in alt_domains:
-        alt_g = _g.get(alt_dom)
-        for kw in extraction.keywords:
-            alt_candidates = _search_embeddings([kw], top_n=3, graph=alt_g)
-            for ckw, sim in alt_candidates:
-                # only link if the node exists in the alt context
-                tgt = alt_g.get_node(ckw)
-                if tgt and sim > 0.3:
-                    existing = g.get_node(kw)
-                    if existing:
-                        # E3.1: cross-context link — target lives in alt_dom, so it
-                        # must be a drift link (target_context set), not an intra-
-                        # graph edge: `get_active_links` filters drift out and
-                        # `drift_links()` surfaces it on deep context queries.
-                        g.form_drift_link(kw, ckw, alt_dom, turn)
-
-    salience_boost = INTENT_SALIENCE.get(extraction.intent, 1)
-    _alias: dict = {}   # keyword → the node the semantic dedup merged it into
-    for kw in extraction.keywords:
-        existing = g.get_node(kw)
-        if dedup_enabled and existing:
-            existing.salience += salience_boost
-            existing.turn = turn
-            existing.topic = extraction.topic
-            existing.domain = extraction.domain
-            existing.sentiment = extraction.sentiment
-            g.mark_node_dirty(existing.keyword)   # in-place change: track it
-        else:
-            # Semantic dedup (FASE 5.5): check similar multi-word keywords
-            nd = _semantic_twin(g, kw)
-            if nd:
-                nd.salience += salience_boost
-                nd.turn = turn
-                nd.topic = extraction.topic
-                nd.domain = extraction.domain
-                nd.sentiment = extraction.sentiment
-                g.mark_node_dirty(nd.keyword)
-                _alias[kw] = nd.keyword
-            else:
-                g.add_node(Node(
-                    keyword=kw, turn=turn, topic=extraction.topic,
-                    domain=extraction.domain, sentiment=extraction.sentiment,
-                    entities=extraction.entities, tags=extraction.tags,
-                ))
-                # cross-context dedup: link to identical keywords in other contexts.
-                # Same-keyword in another context = a drift link, not a self-link in
-                # this graph (`add_link` drops self-links, so this used to be a no-op).
-                for alt_name, alt_g in list(_g._graphs.items()):
-                    if alt_name == _g.active:
-                        continue
-                    alt_nd = alt_g.get_node(kw)
-                    if alt_nd:
-                        g.form_drift_link(kw, kw, alt_name, turn)
-
-    # Same as store_turn: a merged keyword is its node for the rest of the turn.
-    if _alias:
-        extraction.keywords = list(dict.fromkeys(_alias.get(k, k) for k in extraction.keywords))
-        for lk in new_links:
-            lk.source = _alias.get(lk.source, lk.source)
-            lk.target = _alias.get(lk.target, lk.target)
-
-    for lk in new_links:
-        src = g.get_node(lk.source)
-        tgt = g.get_node(lk.target)
-        if src and tgt and src.domain == tgt.domain and lk.weight == "tangential":
-            lk.weight = "medium"
-        g.add_link(lk)
-        if src:
-            src.salience += WEIGHT_ORDER.get(lk.weight, 2)
-            g.mark_node_dirty(src.keyword)
-        if tgt:
-            tgt.salience += WEIGHT_ORDER.get(lk.weight, 2)
-            g.mark_node_dirty(tgt.keyword)
-    g.link_cooccurring(extraction.keywords, turn)
-
-    g.last_sentiment = extraction.sentiment
-    g.last_topic = extraction.topic
-    g.last_keywords = extraction.keywords
-    g.reinforce_coactivation(extraction.keywords)   # Hebbian (E2.1)
-    g.increment_inactivity(set(extraction.keywords))
-    removed = g.prune_tangential()
-    _g.save(ctx or None)   # the domain signal saves itself when it changes
-
-    context_window = _build_context_window(extraction, turn, graph=g)
-
-    return [TextContent(type="text", text=json.dumps({
-        "turn": turn,
-        "topic_shift": shift_detected,
-        "overlap": round(overlap, 2),
-        "context_switched": switched,
-        "active_context": _g.active,
-        "pending_context": {
-            "domain": pending_domain,
-            "turns_signaled": pending_turns,
-            "threshold": CONTEXT_SWITCH_THRESHOLD,
-        } if pending_domain else None,
-        "extraction": {
-            "topic": extraction.topic,
-            "keywords": extraction.keywords,
-            "domain": extraction.domain,
-            "intent": extraction.intent,
-            "sentiment": extraction.sentiment,
-            "entities": extraction.entities,
-        },
-        "links_created": len(new_links),
-        "nodes_total": len(g.nodes),
-        "links_total": len(g.links),
-        "context_window": context_window,
-    }, ensure_ascii=False, indent=2))]
-
-
 async def _tool_switch_context(arguments: dict, ctx: str, g) -> list[TextContent]:
     _g.switch(arguments["context"])
     return [TextContent(type="text", text=f"Switched to context: {_g.active}")]
@@ -3343,8 +3139,6 @@ _HANDLERS = {
     "flash": _tool_flash,
     "reset": _tool_reset,
     "export": _tool_export,
-    "extract": _tool_extract,
-    "auto": _tool_auto,
     "switch_context": _tool_switch_context,
     "list_contexts": _tool_list_contexts,
     "pre_turn": _tool_pre_turn,

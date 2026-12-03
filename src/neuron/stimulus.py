@@ -9,17 +9,8 @@ mutable/patchable is resolved through the server namespace AT CALL TIME via
 
 from __future__ import annotations
 
-from neuron.config import env_int as _env_int
 from neuron.extraction import ExtractionResult
 from neuron.models import Link
-
-# Cap on auto-links created per turn (P1 #9, configurable).
-MAX_AUTO_LINKS = _env_int("NEURON_MAX_AUTO_LINKS", 8)
-
-# Auto-link similarity thresholds
-AUTO_LINK_MIN_SIM    = 0.30   # below this: skip (too noisy)
-AUTO_LINK_MEDIUM_SIM = 0.45   # above this: medium weight
-AUTO_LINK_STRONG_SIM = 0.65   # above this: strong weight
 
 # Flash thresholds
 FLASH_MIN_TURN       = 3      # turns before flashes activate
@@ -45,55 +36,6 @@ def _keyword_overlap(a: list[str], b: list[str]) -> float:
     set_a, set_b = set(a), set(b)
     inter = set_a & set_b
     return len(inter) / max(len(set_a | set_b), 1)
-
-
-def _detect_topic_shift(new_kw: list[str], graph=None) -> tuple[bool, float]:
-    s = _S()
-    g = graph or s._g.get()
-    if not g.last_keywords:
-        return False, 0.0
-    overlap = _keyword_overlap(new_kw, g.last_keywords)
-    return overlap < s.TOPIC_SHIFT_THRESHOLD, overlap
-
-
-def _auto_link(new_kw: list[str], turn: int, graph=None) -> list[Link]:
-    """Create automatic links between new keywords and existing keywords in the graph."""
-    s = _S()
-    g = graph or s._g.get()
-    if not g.nodes:
-        return []
-    links: list[Link] = []
-    added_pairs: set[tuple[str, str]] = set()
-
-    for kw in new_kw:
-        candidates = s._search_embeddings([kw], top_n=10, graph=g)
-        for candidate_kw, sim in candidates:
-            if candidate_kw == kw or candidate_kw in new_kw:
-                continue
-            if sim < AUTO_LINK_MIN_SIM:
-                continue
-            pair = (kw, candidate_kw)
-            rev_pair = (candidate_kw, kw)
-            if pair in added_pairs or rev_pair in added_pairs:
-                continue
-            # also skip if link already exists in the graph (cross-call dedup)
-            if any((lk.source == kw and lk.target == candidate_kw) or
-                   (lk.source == candidate_kw and lk.target == kw)
-                   for lk in g.links):
-                continue
-            weight = "strong" if sim > AUTO_LINK_STRONG_SIM else "medium" if sim > AUTO_LINK_MEDIUM_SIM else "tangential"
-            links.append(Link(
-                source=kw, target=candidate_kw,
-                link_type="analogy",
-                weight=weight,
-                rationale=f"similarità vettoriale {sim:.2f}",
-                created_turn=turn, last_active_turn=turn,
-            ))
-            added_pairs.add(pair)
-        if len(links) >= MAX_AUTO_LINKS:
-            break
-
-    return links
 
 
 def _build_context_window(extraction: ExtractionResult, turn: int, graph=None) -> str:

@@ -785,64 +785,6 @@ def _normalize_domain(domain: str) -> str:
     return DOMAIN_ALIASES.get(cleaned, DOMAIN_ALIASES.get(domain.lower(), domain.lower()))
 
 
-def _refine_domain(keywords: list[str]) -> tuple["str | None", list[str]]:
-    """Guess a specific domain for `keywords` from the user's OWN loaded graphs.
-
-    Returns (best_domain, alternative_domains): best is the highest-scoring
-    specific domain (non-general) above threshold (0.35), or None; alternatives
-    are domains within the tie margin (0.05) for multi-domain tagging.
-
-    It used to vote first on the seed DB's node_vectors. The seed was Neuron's
-    own manual, and its only six non-general nodes were Neuron tools tagged
-    `backend`: a message that resembled Neuron's docs got that domain, and the
-    domain feeds `auto`'s context auto-switch. The seed is gone in 6.9.0."""
-    s = _S()
-    query_vec = s._get_embedding(" ".join(keywords))
-
-    rows: list[tuple[str, float]] = []
-    # Python loop over loaded graphs — TRUE cosine.
-    q_norm = (sum(x * x for x in query_vec) ** 0.5) or 1.0
-    for ctx_g in list(getattr(s._g, '_graphs', {}).values()):
-        for nd in (ctx_g.nodes or []):
-            v = nd.vector
-            # length check, not truthiness — numpy arrays raise on `not v`
-            if v is None or len(v) == 0:
-                continue
-            dot = sum(qi * vi for qi, vi in zip(query_vec, v))
-            sim = dot / (q_norm * ((sum(x * x for x in v) ** 0.5) or 1.0))
-            if sim > 0.3:
-                rows.append((nd.domain, sim))
-
-    if not rows:
-        return (None, [])
-
-    SIMILARITY_THRESHOLD = 0.3
-    TIE_MARGIN = 0.05
-    BEST_THRESHOLD = 0.35
-
-    domain_sims: dict[str, list[float]] = {}
-    for domain, sim in rows:
-        if sim > SIMILARITY_THRESHOLD:
-            domain_sims.setdefault(domain, []).append(sim)
-
-    scores: dict[str, float] = {}
-    for domain, sims in domain_sims.items():
-        top = sorted(sims, reverse=True)[:3]
-        scores[domain] = sum(top) / len(top)
-
-    if not scores:
-        return (None, [])
-
-    ranked = sorted(scores.items(), key=lambda x: -x[1])
-    best, best_score = ranked[0]
-
-    if best_score < BEST_THRESHOLD:
-        return (None, [])
-
-    alt = [d for d, sc in ranked[1:] if best_score - sc < TIE_MARGIN and d != "general"]
-    return (best, alt)
-
-
 # ---------------------------------------------------------------------------
 # Cross-context recall (READ-ONLY)
 # ---------------------------------------------------------------------------

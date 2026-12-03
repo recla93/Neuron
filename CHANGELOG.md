@@ -1,6 +1,10 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **The `auto` and `extract` tools are gone.** A zero-token fallback that
+  guessed a turn's keywords and domain from raw text, from before facts.
+  Hidden since 13/09 and called by nothing; with them go `_auto_link`,
+  `_refine_domain`, the topic-shift check and `NEURON_TOPIC_SHIFT_THRESHOLD`.
 - **`engine.py` and `scripts/run_interactive.py` are gone.** A standalone
   chat engine with its own graph and six LLM clients (1362 lines) that
   nothing else imported: the MCP server never used it.

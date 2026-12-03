@@ -410,7 +410,3 @@ class SemanticExtractor:
         )
 
 
-async def _auto_extract(text: str) -> ExtractionResult:
-    """Extract semantic info via heuristic (0 token). LLM extraction is the calling LLM's
-    responsibility — it provides params directly via store_turn."""
-    return SemanticExtractor.extract(text)

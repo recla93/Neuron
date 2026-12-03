@@ -104,15 +104,6 @@ class TestCosineMetric:
         for kw, sim in res:
             assert -1.0001 <= sim <= 1.0001, f"cosine out of range: {kw}={sim}"
 
-    def test_refine_domain_fallback_in_range(self):
-        _srv.TURSO_ENGINE = False
-        g = _graph(["spring", "hibernate", "jpa"])
-        # load the graph into the registry so the Python fallback can see it
-        _srv._g._graphs = {"default": g}
-        best, alt = _srv._refine_domain(["spring", "boot"])
-        # constant vectors ⇒ every sim == 1.0 ⇒ a domain is returned, in range
-        assert best is None or isinstance(best, str)
-
 
 # ── the seed stays out of search ──────────────────────────────────────────────
 

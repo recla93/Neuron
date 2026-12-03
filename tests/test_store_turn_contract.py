@@ -164,15 +164,6 @@ def test_a_truncated_episode_is_declared_in_the_response(_isolated):
     assert '"truncated": 17' in over, over
 
 
-def test_auto_answers_at_all(_isolated):
-    """`auto` non era chiamato da NESSUN test: ha girato con un NameError nel
-    return (`_episode_report`, locale di store_turn) senza che la suite se ne
-    accorgesse. Uno smoke test sul tool basta a impedire il bis."""
-    out = _call("auto", {"text": "oggi ho scelto https su wss per Turso"})
-    assert "error" not in out.lower(), out
-    assert "extraction" in out, out
-
-
 def test_defaults_are_applied_not_just_tolerated(_isolated):
     """Un turno senza domain non deve finire in un dominio vuoto: 'general' è
     un default vero, non un buco."""
