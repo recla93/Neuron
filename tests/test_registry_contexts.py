@@ -113,3 +113,21 @@ def test_a_context_with_a_stored_turn_comes_back_whole(graphs_dir):
     restarted = GraphRegistry(graphs_dir=graphs_dir)
     assert restarted.active == "ai"
     assert [n.keyword for n in restarted.get("ai").nodes] == ["vault lock"]
+
+
+@pytest.mark.parametrize("name", [
+    "llm creative generation: translating human creative cognition into weight activation patterns",
+    "a:b", "what?", "x" * 41, "../escape",
+])
+def test_a_new_context_refuses_a_name_that_is_not_a_file_name(graphs_dir, name):
+    """2026-11-22 a sentence with a colon became a context: on NTFS the colon
+    opened an alternate data stream and 57 facts hid inside a 0-byte file."""
+    reg = GraphRegistry(graphs_dir=graphs_dir)
+    with pytest.raises(ValueError, match="invalid context name"):
+        reg.switch(name)
+    assert not list(pathlib.Path(graphs_dir).glob("graph_*"))
+
+
+@pytest.mark.parametrize("name", ["llm", "studio/bash", "mocoder", "qwen 3.5", "x" * 40])
+def test_a_short_label_is_still_a_valid_context(graphs_dir, name):
+    assert GraphRegistry(graphs_dir=graphs_dir).switch(name) == name

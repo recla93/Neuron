@@ -8,6 +8,13 @@
   describes frames that are gone (likely the 02/12 "set aside as .stale" at
   a worker start). It now loads read-only and saves through the store's own
   connection, and only when it changes.
+- **A context name must be a file name.** A model passed a sentence with a
+  colon as a context; on NTFS the colon opened an alternate data stream, so
+  that graph (57 facts, 22-23/11) lived inside a 0-byte file, out of reach of
+  backups, `list_contexts` and the recall. A new context with `<>:"\|?*` or
+  over 40 characters is refused with the reason; existing files still load.
+  Backups of such a file get a plain name, and `move_facts` keeps a moved
+  fact's date (stamped today, an old progress opened the target's sessions).
 - **Concepts merge only when they are the same concept.** Measured on the
   live graph (1216 concepts, every pair at cosine >= 0.90 read by hand), a
   merge was right 21/25 at >= 0.95, 24/48 at 0.90-0.95 and 2/12 sampled at

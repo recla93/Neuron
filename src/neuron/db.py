@@ -461,6 +461,9 @@ def snapshot(path: str, tag: "str | None" = None, keep: int = BACKUP_KEEP) -> "s
         return None
     src_dir, name = os.path.split(path)
     base = name[:-3] if name.endswith(".db") else name
+    # A graph created under a name with a colon lives in an NTFS stream; its
+    # backup must still be a plain file (2026-12-03: it failed on every start).
+    base = _re.sub(r'[<>:"|?*]', "_", base)
     bdir = os.path.join(src_dir, "_backups")
     stamp = tag or _time.strftime("%Y-%m-%d")
     dst = os.path.join(bdir, f"{base}.{stamp}.db")

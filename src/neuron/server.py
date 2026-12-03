@@ -3115,6 +3115,10 @@ async def _tool_move_facts(arguments: dict, ctx: str, g) -> list[TextContent]:
             continue
         rep = dst.add_fact(f["kind"], f["text"], f["concepts"], gist=f.get("gist", ""),
                            source=f.get("source", "model"))
+        # A moved fact keeps its date: stamped today, an old progress would
+        # open the target's sessions as its latest state.
+        if rep.get("id") in dst.facts and not rep.get("duplicate"):
+            dst.facts[rep["id"]]["created_at"] = f["created_at"]
         if rep and src.retire(fid, rep["id"], by=dst):
             moved.append(f"{fid}->{rep['id']}")
     if moved:

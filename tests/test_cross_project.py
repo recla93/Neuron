@@ -110,6 +110,7 @@ def test_move_facts_takes_a_sessions_inbox_facts_to_its_project(S):
     inbox = S._g.get("inbox")
     a = inbox.add_fact("decision", "The risk layer weighs damage against reward.", ["risk"], 1)["id"]
     b = inbox.add_fact("idea", "Someone else's inbox note.", ["note"], 1)["id"]
+    inbox.facts[a]["created_at"] = "2026-11-22T17:10:00"
     S._g.save("inbox")
     S._g.get("arbor")
     out = json.loads(asyncio.run(S.call_tool("move_facts", {"facts": [a, "#ffffffff"], "source": "inbox", "target": "arbor"}))[0].text)
@@ -118,6 +119,7 @@ def test_move_facts_takes_a_sessions_inbox_facts_to_its_project(S):
     arb = S._g.get("arbor")
     assert arb.facts[new]["text"] == "The risk layer weighs damage against reward."
     assert arb.facts[new]["kind"] == "decision" and arb.facts[new]["concepts"] == ["risk"]
+    assert arb.facts[new]["created_at"] == "2026-11-22T17:10:00", "a moved fact keeps its date"
     assert inbox.facts[a]["status"] == "superseded" and inbox.facts[b]["status"] == "active"
     again = json.loads(asyncio.run(S.call_tool("move_facts", {"facts": [a], "source": "inbox", "target": "arbor"}))[0].text)
     assert again["moved"] == [], "a moved fact is not moved twice"

@@ -26,6 +26,22 @@ _SCOPE: "contextvars.ContextVar[str | None]" = contextvars.ContextVar("neuron_sc
 
 log = logging.getLogger("neuron.registry")
 
+# A context name is a short label, and it becomes a file name. 2026-11-22 a
+# model passed a sentence with a colon as the context: on NTFS the colon opened
+# an alternate data stream, so 57 facts lived hidden inside a 0-byte file, out
+# of reach of backups, list_contexts and the cross-context search.
+CONTEXT_NAME_MAX = 40
+_BAD_NAME_CHARS = set('<>:"\\|?*')
+
+
+def check_context_name(ctx: str) -> None:
+    """Raise ValueError when `ctx` cannot be a new context's name."""
+    bad = sorted({ch for ch in ctx if ch in _BAD_NAME_CHARS or ord(ch) < 32})
+    if bad or len(ctx) > CONTEXT_NAME_MAX or ".." in ctx:
+        raise ValueError(
+            f"invalid context name {ctx!r}: use a short label (max {CONTEXT_NAME_MAX} "
+            f"chars, no {''.join(sorted(_BAD_NAME_CHARS))}), e.g. 'llm' or 'studio/bash'")
+
 # The seed DB (base_knowledge.db, Neuron's own manual) is no longer shipped
 # (6.9.0). Graphs warm-started from it before 6.6 may still carry its nodes, and
 # the load-time cleanup needs to recognise them: these are its 29 nodes as last
@@ -136,6 +152,8 @@ class GraphRegistry:
         if ctx not in self._graphs:
             g = Graph()
             db = self._db_path(ctx)
+            if not _db.REMOTE_TURSO and not os.path.exists(db):
+                check_context_name(ctx)   # a NEW context only: old files still load
             # On remote Turso the graph lives in the shared cloud tables (scoped
             # by the context column), not in a local file — so load regardless of
             # local file existence. Locally, gate on the file as before.

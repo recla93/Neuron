@@ -136,3 +136,19 @@ def test_a_small_drop_on_a_small_graph_is_not_a_mass_drop():
     g = _big_graph(8)
     g.consolidate(drop_orphans=True)
     assert len(g.nodes) == 0
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NTFS alternate data streams")
+def test_a_graph_hidden_in_an_ntfs_stream_still_gets_a_plain_backup(tmp_path):
+    """2026-12-03: a context named with a colon put its graph in a stream of a
+    0-byte file; its backup failed on every start (WinError 87)."""
+    from neuron import db
+    (tmp_path / "graph_llm creative").write_bytes(b"")
+    path = str(tmp_path / "graph_llm creative: a sentence.db")
+    _graph_file(path)
+    out = db.snapshot(path, tag="pre-move")
+    assert out and os.path.basename(out) == "graph_llm creative_ a sentence.pre-move.db"
+    c = sqlite3.connect(out)
+    assert c.execute("SELECT count(*) FROM nodes").fetchone()[0] == 4
+    c.close()
+
