@@ -12,6 +12,8 @@
 #                       Default: the 384-dim multilingual MiniLM (EN+IT).
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
+# setuptools reuses build/lib and never drops a file deleted from the source: wipe it so the wheel matches the source.
+rm -rf "$HERE/build"
 
 # 0) Parse flags. Default: install with GM (gateway mode). --no-gm = standalone.
 WANT_GM=1; FORCE=0; CLEAR=0; MODE="gateway"; EMBED_MODEL=""; ASSUME_YES=0

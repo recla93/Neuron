@@ -12,6 +12,8 @@
 param([switch]$Force, [switch]$Clear, [string]$EmbedModel = "")
 $ErrorActionPreference = "Stop"
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
+# setuptools reuses build/lib and never drops a file deleted from the source: wipe it so the wheel matches the source.
+Remove-Item -Recurse -Force (Join-Path $Here "build") -ErrorAction SilentlyContinue
 
 # 0) Parse flags. Default: install with GM (gateway mode). --no-gm = standalone.
 $WantGm = $true; $Mode = "gateway"
