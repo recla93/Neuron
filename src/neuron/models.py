@@ -95,8 +95,15 @@ def fact_shown(f: dict) -> str:
     says the full text is there: pre_turn(topic="#id")), else its text.
     A procedure always shows its text: its steps and conditions are the point,
     and on 7 failure scenarios (2026-11-18) a gisted procedure led a fresh model
-    to the wrong action 3 times in 4 where the full one did not."""
-    return f"{f['gist']} +" if f.get("gist") and f.get("kind") != "procedure" else f["text"]
+    to the wrong action 3 times in 4 where the full one did not.
+    A gist cut at GIST_MAX_CHARS ends at its last whole word (2026-12-03: 23
+    live gists ended mid-word, e.g. 'release runs s +')."""
+    g = f.get("gist")
+    if not g or f.get("kind") == "procedure":
+        return f["text"]
+    if len(g) >= GIST_MAX_CHARS and " " in g:
+        g = g.rsplit(" ", 1)[0].rstrip(" ,;:-")
+    return f"{g} +"
 
 
 # Fable's need 5 (work/history/PLAN-2026-11-16): a fact with no date reads as true today. A

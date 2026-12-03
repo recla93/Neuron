@@ -246,3 +246,16 @@ def test_an_old_store_without_the_gist_column_loads_and_is_upgraded(tmp_path):
     con = _db.connect_local(path)
     assert "gist" in {r[1] for r in con.execute("PRAGMA table_info(facts)")}
     con.close()
+
+
+def test_a_gist_cut_at_the_limit_ends_at_a_whole_word():
+    """2026-12-03: 23 live gists sat at GIST_MAX_CHARS, cut mid-word
+    ('release runs s +'). Shown, they end at their last whole word."""
+    from neuron.models import GIST_MAX_CHARS, fact_shown
+    cut = ("word " * 40)[:GIST_MAX_CHARS - 2] + "ab"          # ends inside a word
+    assert len(cut) == GIST_MAX_CHARS
+    shown = fact_shown({"kind": "fact", "gist": cut, "text": "full"})
+    assert shown.endswith(" +") and not shown[:-2].endswith("ab") and shown[:-2].endswith("word")
+    short = fact_shown({"kind": "fact", "gist": "a short gist", "text": "full"})
+    assert short == "a short gist +"
+    assert fact_shown({"kind": "procedure", "gist": cut, "text": "full"}) == "full"

@@ -20,6 +20,8 @@
   `move_facts`, `rename_context` and `reembed` check for another process
   holding a graph file (Windows) before writing: a running daemon would
   write the moved rows back, and its lock stopped a script only halfway.
+- **A gist cut at its limit ends at a whole word.** 23 live gists sat at 120
+  characters, cut mid-word ('release runs s +').
 - **No plain sqlite3 writer on the live graph.** The auto-switch counter was
   loaded at every worker start, and saved by `auto` on every call, through a
   plain writable `sqlite3` connection to the live graph: its close
