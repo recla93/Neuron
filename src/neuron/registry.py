@@ -171,10 +171,11 @@ class GraphRegistry:
             if g.nodes:
                 try:
                     gone = g.drop_seed_nodes(_SHIPPED_SEED_TOPICS)
-                    if gone:
+                    dangling = g.drop_dangling_links()
+                    if gone or dangling:
                         g.save_sqlite(db, context=ctx)
-                        log.info("context %r: removed %d seed nodes: %s",
-                                 ctx, len(gone), ", ".join(gone))
+                        log.info("context %r: removed %d seed nodes (%s), %d links to no node",
+                                 ctx, len(gone), ", ".join(gone), dangling)
                 except Exception as e:   # noqa: BLE001 — cleanup must never block a load
                     log.warning("seed cleanup skipped for context %r: %s", ctx, e)
             # E3.3/E3.4: if this graph was idle long enough, run sleep-mode on load

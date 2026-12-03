@@ -1,6 +1,11 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **A link to no node goes at load.** A copy of nodes between contexts
+  (26/11) carried 38 links whose ends never arrived (graymatter 34, default
+  3, studio/bash 1). Loading a graph now drops a link with an end that is no
+  node, and saves; drift links keep their far end in another context and
+  stay.
 - **`store_turn`'s answer no longer reports pruned links.** The model has
   no use for "pruned: N", re-read on every later step of the turn.
 - **Seven hidden tools are gone: `dedup`, `flash`, `reset`, `prune`,

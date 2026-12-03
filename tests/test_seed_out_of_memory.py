@@ -54,3 +54,27 @@ def test_an_old_seed_copy_goes_and_the_users_work_stays():
             "un link del seed punta a un nodo rimosso"
         assert any((lk.source, lk.target) == ("flash", "pdf") for lk in cg.links)
         assert cg.recent_episodes("dedup", 1), "l'episodio dell'utente e' sparito"
+
+
+def test_a_link_to_no_node_goes_at_load_a_drift_link_stays():
+    """26/11 a copy of nodes between contexts carried 38 links whose ends were
+    never copied. The load drops them and saves; a drift link keeps its far end
+    in another context, so it stays. The node spelled 'Neuron' still matches a
+    link on 'neuron'."""
+    graphs_dir = tempfile.mkdtemp(prefix="dangling_")
+    g = Graph()
+    for kw in ("Neuron", "pdf"):
+        g.add_node(Node(keyword=kw, turn=1, topic=kw, domain="general",
+                        sentiment="neutral", salience=1))
+    for s, t, kind in (("neuron", "pdf", "deepening"),        # both ends real
+                       ("pdf", "ghost", "cause-effect"),      # one end missing
+                       ("ghost", "phantom", "deepening"),     # both missing
+                       ("pdf", "spring", "drift")):           # far end elsewhere
+        g.add_link(Link(source=s, target=t, link_type=kind, weight="medium",
+                        rationale="", created_turn=1, last_active_turn=1))
+    g.save_sqlite(f"{graphs_dir}/graph_default.db", context="default")
+
+    for reg in (GraphRegistry(graphs_dir=graphs_dir),   # cleans and saves
+                GraphRegistry(graphs_dir=graphs_dir)):  # reads it back from disk
+        pairs = {(lk.source, lk.target) for lk in reg.get("default").links}
+        assert pairs == {("neuron", "pdf"), ("pdf", "spring")}, pairs

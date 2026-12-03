@@ -1552,6 +1552,20 @@ class Graph:
         self.nodes = [nd for nd in self.nodes if nd.keyword not in drop]
         self._rebuild_node_map()
 
+    def drop_dangling_links(self) -> int:
+        """Remove the links with an end that is no node of this graph.
+
+        A copy of nodes between contexts (26/11) carried their links and not
+        every node: 38 links pointed at nothing, and a walk could not cross
+        them. Drift links are left alone: their far end lives in another
+        context. Returns how many went; the next save deletes exactly those."""
+        nodes = {self._norm(nd.keyword) for nd in self.nodes}
+        gone = [lk for lk in self.links if lk.link_type != "drift"
+                and not {self._norm(lk.source), self._norm(lk.target)} <= nodes]
+        for lk in gone:
+            self.remove_link(lk)
+        return len(gone)
+
     def drop_seed_nodes(self, seed_topics: dict[str, str]) -> list[str]:
         """Remove the nodes an old warm start copied from the seed DB, untouched since.
 

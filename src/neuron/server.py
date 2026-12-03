@@ -1240,8 +1240,8 @@ def _resolve_context(
 
     # Niente modalita' "pattern" (tolta 2026-09-13): misurata su 155 turni reali,
     # 0 previsioni giuste — 400 keyword su 515 viste una volta sola, troppo
-    # sparso per una catena di Markov. Il log turns.jsonl resta (store_turn lo
-    # appende): e' il materiale per rimisurare a 500 turni, coppie t -> t+1.
+    # sparso per una catena di Markov. turns.jsonl non lo scrive piu' nessuno (dal
+    # 21/11): i suoi 340 turni restano materiale di misura.
     return related_links_sorted, top_nodes, used_fallback, inherited_ctx, g
 
 
