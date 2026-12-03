@@ -1,6 +1,10 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **`switch_context` creates a context only when asked.** It was the one way
+  a model still made a context out of nothing ('ai', a sentence with a
+  colon). It now takes `store_turn`'s gate: an existing context, or
+  `new_context=true`; otherwise "not switched" with the names that look alike.
 - **Every `store_turn` says where its facts went, and why.** One JSON line in
   `<graphs>/placements.jsonl`: the context, `via` (the model's `context=`,
   the session's context, or the shared pointer) and the fact ids. Until now

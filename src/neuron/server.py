@@ -1082,13 +1082,18 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="switch_context",
-            description="Switch active context (creates if new). E.g. 'java/spring', 'python/django'.",
+            description=("Switch active context, e.g. 'java/spring', 'python/django'. An existing "
+                         "one only; a new one needs new_context=true (look-alikes are shown)."),
             inputSchema={
                 "type": "object",
                 "properties": {
                     "context": {
                         "type": "string",
                         "description": "Context path to switch to",
+                    },
+                    "new_context": {
+                        "type": "boolean",
+                        "description": "true to create `context` when it does not exist yet",
                     },
                 },
                 "required": ["context"],
@@ -3358,6 +3363,19 @@ async def _call_tool_impl(name: str, arguments: dict) -> list[TextContent]:
     token = _g.scope(scope) if scope else None
     try:
         note = ""
+        if name == "switch_context" and isinstance(arguments, dict):
+            # The same gate as store_turn's context= (2026-12-03): a switch was
+            # the one way a model still made a context out of nothing ('ai',
+            # and a sentence with a colon that hid 57 facts on NTFS).
+            arguments = dict(arguments)
+            want = str(arguments.get("context") or "").lower().strip("/")
+            exists, alike = _context_known(want)
+            if not exists and not arguments.pop("new_context", False):
+                return [TextContent(type="text", text=(
+                    f"context '{want}' does not exist: not switched"
+                    + (f"; did you mean {' or '.join(repr(a) for a in alike)}?" if alike else "")
+                    + "; new_context=true creates it"))]
+            arguments.pop("new_context", None)
         asked = ""
         if name == "store_turn" and isinstance(arguments, dict):
             arguments = dict(arguments)
@@ -3402,6 +3420,16 @@ def _log_placement(asked: str, scope: str, ctx: str, result: str) -> None:
         log.debug("placement log skipped: %s", e)
 
 
+def _context_known(name: str) -> "tuple[bool, list]":
+    """(whether context `name` exists, on disk or loaded; the existing names
+    that look like it when it does not)."""
+    from neuron.registry import similar_contexts
+    known = set(_g._contexts_on_disk()) | set(_g._graphs)
+    if name in known:
+        return True, []
+    return False, similar_contexts(name, known - set(_SPECIAL_CONTEXTS))
+
+
 def _check_context(want: str, new: bool) -> "tuple[str, str]":
     """Where a store_turn with context=`want` writes, and what to tell the model.
 
@@ -3409,12 +3437,10 @@ def _check_context(want: str, new: bool) -> "tuple[str, str]":
     so, with the existing names that look alike. An unknown one without it: the
     inbox, never lost, with the look-alikes as a question (2026-11-27: one
     context had been born named after a whole sentence)."""
-    from neuron.registry import similar_contexts
     name = want.lower().strip("/")
-    known = set(_g._contexts_on_disk()) | set(_g._graphs)
-    if name in known:
+    exists, alike = _context_known(name)
+    if exists:
         return name, f"saved in '{name}'"
-    alike = similar_contexts(name, known - set(_SPECIAL_CONTEXTS))
     hint = f"; similar existing: {', '.join(alike)}" if alike else ""
     if new:
         return name, f"new context '{name}' created{hint}"

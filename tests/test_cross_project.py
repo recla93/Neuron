@@ -128,6 +128,24 @@ def test_move_facts_takes_a_sessions_inbox_facts_to_its_project(S):
     assert "move_facts" not in {t.name for t in asyncio.run(S.list_tools())}, "the daemon's, not the model's"
 
 
+def test_switch_context_creates_a_context_only_when_asked(S, tmp_path):
+    """2026-12-03: switch_context was the one way a model still made a context
+    out of nothing ('ai', a sentence with a colon). It now takes the same gate
+    as store_turn's context=: an existing one, or new_context=true."""
+    S._g.get("mocoder")
+    S._g.save("mocoder")
+    call = lambda a: asyncio.run(S.call_tool("switch_context", a))[0].text  # noqa: E731
+
+    out = call({"context": "mocoderr"})
+    assert out.startswith("context 'mocoderr' does not exist: not switched"), out
+    assert "'mocoder'" in out and "new_context=true" in out, out
+    assert S._g.active == "graymatter" and not (tmp_path / "graph_mocoderr.db").exists()
+
+    assert call({"context": "mocoder"}) == "Switched to context: mocoder"
+    assert call({"context": "spring", "new_context": True}) == "Switched to context: spring"
+    assert S._g.active == "spring"
+
+
 def test_every_store_turn_logs_where_its_facts_went_and_why(S, tmp_path, monkeypatch):
     """2026-12-03: nothing recorded where a fact landed, so the rate of facts
     in the wrong context could not be measured. One JSON line per store_turn."""
