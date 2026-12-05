@@ -610,7 +610,8 @@ def _search_facts(query: str, graph, k: int, min_score: float,
                   embed=None, newer: bool = False,
                   exclude=frozenset(), lex: float = 0.0,
                   use: float = 0.0, proc: float = 0.0,
-                  idf_pool: "list | None" = None) -> list[tuple[dict, float, str]]:
+                  idf_pool: "list | None" = None,
+                  unnamed: float = 0.0, around: str = "") -> list[tuple[dict, float, str]]:
     """ADR-015 D7: the facts that answer a message, not the nodes near it.
 
     Score = cosine(message, `concepts. sentence`) + ``named_bonus`` when the
@@ -648,6 +649,13 @@ def _search_facts(query: str, graph, k: int, min_score: float,
     0.20 to 0.30 (a plateau), less below 0.15. On 209 real messages over a copy
     of the real memory, judged blind: 5 better, 1 worse (ADR-022).
 
+    ``unnamed`` (2026-12-05): taken off a fact when the message and ``around``
+    (the previous exchange: the hook reads it, the embedding never sees it)
+    name all the words of none of its concepts (_names_whole). Named concepts
+    were the strongest precision signal on 200 real messages judged blind:
+    useful 18-21% when named, 2-3% when not. At 0.10 useful/useless went
+    77/370 -> 80/272, held out 56/167 vs 55/222; on the message alone 71/254.
+
     ``embed``: one function for the query AND every fact (no cache), when the
     caller's embedding is not this module's: a test pins the rule with fixed
     vectors, and they must never be compared with the model's."""
@@ -666,6 +674,7 @@ def _search_facts(query: str, graph, k: int, min_score: float,
     # user's): a word's rarity over a 49-fact pool alone doubled its weight.
     worded = _lexical(query, idf_pool or active) if lex else {}
     rare = _concept_rarity(idf_pool or active) if NAMED_IDF > 0 else {}
+    said = words | _words(around) if unnamed else words
     import numpy as np
     pairs = [(f, v) for f in active if (v := vec(f)) is not None]     # None: still warming
     arrs = [_as_np((eid, _fact_text(f)), v) if embed is None else np.asarray(v, dtype=np.float64)
@@ -677,7 +686,8 @@ def _search_facts(query: str, graph, k: int, min_score: float,
         bonus = named_bonus * max((rare.get(c, 1.0) for c in named), default=1.0) if rare else named_bonus
         score = (dot + (bonus if named else 0.0)
                  + lex * worded.get(f["id"], 0.0) + use * _use_rate(f)
-                 + (proc if f["kind"] == "procedure" and any(_names_whole(c, words) for c in named) else 0.0))
+                 + (proc if f["kind"] == "procedure" and any(_names_whole(c, words) for c in named) else 0.0)
+                 - (unnamed if unnamed and not any(_names_whole(c, said) for c in f["concepts"]) else 0.0))
         if score >= min_score:
             out.append((f, round(score, 4),
                         named[0] if named else (f["concepts"][0] if f["concepts"] else "")))

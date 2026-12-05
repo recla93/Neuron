@@ -1,5 +1,13 @@
 # Changelog — Neuron
 
+## Unreleased
+- **Fewer off-topic facts in the recall.** `pre_turn` now takes 0.10 off a
+  fact when neither the message nor the new `around` argument (the previous
+  exchange, sent by Gray Matter's hook) names all the words of one of its
+  concepts. `around` only counts for that check: the embedding still sees the
+  message alone. On 200 real messages, judged blind, useful/useless facts
+  went from 75/377 to 78/270. `NEURON_FACT_UNNAMED_PENALTY=0` turns it off.
+
 ## 7.1.0 (2026-12-03)
 - **A daily update notice** in the session-start hook (shipped by Neuron, the
   same file in every client): once a day the first session names the

@@ -172,3 +172,16 @@ def test_an_old_fact_shows_its_day_unless_it_already_says_it():
     assert fact_age(dict(old, text="14/11 the gate runs the smoke."), later) == " (14/11/2026)"
     assert fact_age(dict(old, text="14/11/2026 the gate runs the smoke."), later) == ""
     assert fact_age(dict(old, gist="2026-11-14: gate on a copy"), later) == ""
+
+
+def test_a_fact_whose_concepts_nobody_names_loses_the_penalty():
+    """2026-12-05: `unnamed` comes off a fact when neither the message nor
+    `around` names one of its concepts whole; `around` never touches the vector."""
+    g = Graph()
+    f = g.add_fact("fact", "OLDTXT memory lives in the MSIX container", ["msix"], 72)
+    emb = _embed({"OLDTXT": (0.45, math.sqrt(1 - 0.45 ** 2), 0.0)})
+    assert _ids(se._search_facts("yes, go", g, 3, 0.40, 0.20, 0.15, embed=emb)) == [f["id"]]
+    assert se._search_facts("yes, go", g, 3, 0.40, 0.20, 0.15, embed=emb, unnamed=0.10) == []
+    hits = se._search_facts("yes, go", g, 3, 0.40, 0.20, 0.15, embed=emb, unnamed=0.10,
+                            around="should we move the msix build?")
+    assert _ids(hits) == [f["id"]] and hits[0][1] == 0.45

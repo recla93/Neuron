@@ -141,6 +141,11 @@ FACT_LEX_BONUS   = _config.env_float("NEURON_FACT_LEX_BONUS", 0.15)
 FACT_USE_BONUS   = _config.env_float("NEURON_FACT_USE_BONUS", 0.0)
 # ADR-022 D2: a procedure whose task the message names (search._search_facts `proc`).
 FACT_PROC_BONUS  = _config.env_float("NEURON_FACT_PROC_BONUS", 0.25)   # 0.25 with mpnet: same found, noise 0.57 -> 0.43 (2026-11-27)
+# 2026-12-05: taken off a pre_turn fact when neither the message nor the previous
+# exchange (pre_turn `around`) names all the words of any of its concepts. On
+# 200 real messages judged blind, useful/useless 77/370 -> 80/272; held out
+# 56/167 vs 55/222 (search._search_facts `unnamed`). 0 = off.
+FACT_UNNAMED_PENALTY = _config.env_float("NEURON_FACT_UNNAMED_PENALTY", 0.10)
 # ADR-015 D7.1: user/habit facts on the first call of a session, newest first.
 # shortcut: a fixed cap drops the oldest past it; 600 dropped 2 of 4 live
 # (one long `user` fact, 2026-11-08), 4 now take ~850. Rank by `confirmed`
@@ -2263,7 +2268,7 @@ def _client_tag(by=None) -> str:
 
 def _fact_hits(query: str, g, k: int, floor: float, delta: float,
                newer: bool = False, exclude=frozenset(), use: float = 0.0,
-               cross: bool = False) -> list:
+               cross: bool = False, unnamed: float = 0.0, around: str = "") -> list:
     """search._search_facts with the recall bonus. A replaced embedding (tests)
     is used for the query and the facts alike, never mixed with the model's."""
     others = [(lbl, gr) for lbl, gr in _other_graphs(g) if gr.facts]
@@ -2275,7 +2280,7 @@ def _fact_hits(query: str, g, k: int, floor: float, delta: float,
             query, gr, k, floor, FACT_NAMED_BONUS, delta,
             embed=None if _get_embedding is _search._get_embedding else _get_embedding,
             newer=newer, exclude=exclude, lex=FACT_LEX_BONUS, use=use, proc=FACT_PROC_BONUS,
-            idf_pool=pool)
+            idf_pool=pool, unnamed=unnamed, around=around)
     hits = one(g)
     if others:              # the user's facts in every context; every graph's in the inbox
         # Into this graph's list as it is: re-sorting it dropped the newer
@@ -2484,7 +2489,9 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
     try:
         _hits = _fact_hits(_fact_q, g_pt, FACT_RECALL_K, FACT_MIN_SCORE, FACT_DELTA,
                            newer=True, exclude=_seen_ids,
-                           use=FACT_USE_BONUS if arguments.get("arm") else 0.0, cross=True)
+                           use=FACT_USE_BONUS if arguments.get("arm") else 0.0, cross=True,
+                           unnamed=FACT_UNNAMED_PENALTY,
+                           around=str(arguments.get("around") or "")[:2000])
     except Exception as _e:  # noqa: BLE001 — no embedder: the graph still answers
         # Without vectors the old window: the newest facts of the top nodes.
         log.debug("fact recall by vector skipped: %s", _e)
