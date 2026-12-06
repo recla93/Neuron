@@ -204,3 +204,30 @@ def test_a_failed_save_rolls_back_and_keeps_the_graveyard(tmp_path, monkeypatch)
     assert c.execute("SELECT keyword FROM _graveyard").fetchall() == [("gone",)]
     c.close()
     assert g._graveyard == []
+
+
+def test_a_daily_backup_restores_every_fact(tmp_path):
+    """Restore round trip: the daily copy, put back as the graph file, opens
+    with every fact, text and supersedes link intact (User 1.0: backup AND restore)."""
+    import shutil
+    from neuron.registry import GraphRegistry
+    reg = GraphRegistry(str(tmp_path))
+    g = reg.get("ai")
+    old = g.add_fact("decision", "Recall floor stays at 0.40.", ["recall", "floor"], turn=1)["id"]
+    g.add_fact("fix", "Daemon log locked on purge: retry rmtree.", ["daemon", "log"], turn=2)
+    new = g.add_fact("decision", "Recall floor moves to 0.42.", ["recall", "floor"], turn=3, supersedes=old)["id"]
+    reg.save("ai")
+    want = {k: (f["text"], f.get("supersedes")) for k, f in g.facts.items()}
+    assert len(want) == 3
+
+    GraphRegistry(str(tmp_path)).get("ai")             # first open of the day: the copy
+    (backup,) = [f for f in os.listdir(tmp_path / "_backups") if f.startswith("graph_ai.20")]
+    live = tmp_path / "graph_ai.db"
+    for side in ("-wal", "-shm"):                        # a restore replaces the whole file set
+        if os.path.exists(str(live) + side):
+            os.remove(str(live) + side)
+    shutil.copyfile(tmp_path / "_backups" / backup, live)
+
+    got = GraphRegistry(str(tmp_path)).get("ai")
+    assert {k: (f["text"], f.get("supersedes")) for k, f in got.facts.items()} == want
+    assert got.facts[new].get("supersedes") == old
