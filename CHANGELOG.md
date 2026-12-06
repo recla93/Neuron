@@ -7,6 +7,11 @@
   concepts. `around` only counts for that check: the embedding still sees the
   message alone. On 200 real messages, judged blind, useful/useless facts
   went from 75/377 to 78/270. `NEURON_FACT_UNNAMED_PENALTY=0` turns it off.
+- **Concepts in the user's words too.** `store_turn` asks for the user's own
+  word for the subject beside the English concepts (`logo` beside `brand`):
+  a message names a concept only in the words it uses, and Italian messages
+  missed English concepts. Learning such aliases from co-occurrence was
+  measured first and was noise.
 
 ## 7.1.0 (2026-12-03)
 - **A daily update notice** in the session-start hook (shipped by Neuron, the

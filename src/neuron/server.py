@@ -653,7 +653,8 @@ def _all_tools() -> list[Tool]:
                 "as FACTS: progress, decisions, fixes, details, ideas, and what you "
                 "learned about the user and their habits. facts=[{kind, text, concepts}]: "
                 "one sentence each, with its why; concepts = 1-5 CONCEPT nouns that index "
-                "it (never verbs or filler). A fact that updates an older one passes "
+                "it (never verbs or filler), with the user's own word for the subject "
+                "when it differs. A fact that updates an older one passes "
                 "supersedes=<its #id, shown by pre_turn>. Facts are never evicted. "
                 "Where: habits and facts about the user go to the shared user memory by "
                 "themselves; knowledge true in ANY project (how a language, library or tool "
@@ -681,7 +682,13 @@ def _all_tools() -> list[Tool]:
                                          "description": f"One sentence with its why, ideally under {EPISODE_MAX_CHARS} chars. "
                                                         "ENGLISH ONLY, whatever the chat language: the memory's pivot language."},
                                 "concepts": {"type": "array", "items": {"type": "string"},
-                                             "description": "1-5 concept nouns that index the fact, in English"},
+                                             # 2026-12-06: the asker's words, not only the writer's. Naming a
+                                             # concept is the best recall signal, and it failed on Italian
+                                             # messages against English concepts; aliases learned from
+                                             # co-occurrence were noise (work/worker/aliassim.py).
+                                             "description": "1-5 concept nouns that index the fact, in English; "
+                                                            "add the user's own word for the subject when it differs, "
+                                                            "in their language (e.g. 'logo' beside 'brand')"},
                                 "supersedes": {"type": "string",
                                                "description": "Optional: id of the fact this one replaces (e.g. a3f91c02)"},
                                 "gist": {"type": "string",
