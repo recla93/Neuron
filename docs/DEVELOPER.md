@@ -784,7 +784,7 @@ Tuning knobs are the module constants above — calibrate on real data.
 
 ## License
 
-PolyForm Noncommercial License 1.0.0. See [LICENSE](../LICENSE).
+PolyForm Noncommercial License 1.0.0 or PolyForm Internal Use License 1.0.0, at your choice. See [LICENSE](../LICENSE) and [LICENSE-INTERNAL-USE](../LICENSE-INTERNAL-USE).
 
 ## Consolidation & search scaling (ANN threshold)
 

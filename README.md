@@ -20,7 +20,7 @@ you discussed yesterday, connects ideas across topics, and gets smarter the more
 
 <!-- ── identity badges ─────────────────────────────────────────────── -->
 <img alt="version"  src="https://img.shields.io/badge/version-7.1.0-7c8cff?style=flat-square">
-<img alt="license"  src="https://img.shields.io/badge/license-PolyForm_NC_1.0.0-4be1a0?style=flat-square">
+<img alt="license"  src="https://img.shields.io/badge/license-PolyForm_NC_or_Internal_Use-4be1a0?style=flat-square">
 <img alt="python"   src="https://img.shields.io/badge/python-3.10_--_3.14-3776AB?style=flat-square&logo=python&logoColor=white">
 <img alt="protocol" src="https://img.shields.io/badge/protocol-MCP-000000?style=flat-square">
 <img alt="platform" src="https://img.shields.io/badge/platform-Windows_·_macOS_·_Linux-8b93b8?style=flat-square">
@@ -378,6 +378,6 @@ told to call tools that are not there.</sub>
 
 ## 📜 License
 
-**PolyForm Noncommercial License 1.0.0** — free for noncommercial use. See [LICENSE](LICENSE).
+**PolyForm Noncommercial 1.0.0 or PolyForm Internal Use 1.0.0**, at your choice: free for noncommercial use, and for your company's internal business operations. Redistribution and products built on it are not covered. See [LICENSE](LICENSE) and [LICENSE-INTERNAL-USE](LICENSE-INTERNAL-USE).
 
 <div align="center"><sub>Built with 🧠 — because your AI shouldn't forget everything the moment you close the tab.</sub></div>
