@@ -722,6 +722,9 @@ class Graph:
         by.confirm_fact(by_id, old.get("confirmed", 0) + 1)
         # ...and its showings, plus the one this use came from: used/shown stays a rate.
         by.note_shown(by_id, old.get("shown", 0) + 1)
+        # ...and its situation, when the new version brings none: else the deja vu loses it.
+        if old.get("situation") and not by.facts[by_id].get("situation"):
+            by.facts[by_id]["situation"] = old["situation"]
         for kw in old["concepts"]:
             self.episodes[kw] = [e for e in self.episodes.get(kw, []) if e["id"] != old_id]
         if mark and by is self and not self.facts[by_id].get("supersedes"):

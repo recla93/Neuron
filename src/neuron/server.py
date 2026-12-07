@@ -2541,10 +2541,11 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
                                   embed=None if _get_embedding is _search._get_embedding else _get_embedding,
                                   msg_dir=GRAPHS_DIR if DEJAVU_MSG_STORE else "", tau=DEJAVU_TAU)
         except Exception as _e:  # noqa: BLE001 — no embedder: no deja vu, the recall still answers
-            log.debug("deja vu skipped: %s", _e)
+            log.warning("deja vu skipped: %s", _e)
     if _dv:
         _f = _dv[0]
-        parts_pt.append(f"already seen: \"{_f['situation']}\" -> " + _fact_line(g_pt, _f, "situation"))
+        parts_pt.append(f"already seen: \"{_f['situation']}\" -> "
+                        + _fact_line(_fact_graph(_f["id"], g_pt) or g_pt, _f, "situation"))
     if _hits:
         # A solution recalled with its procedure is listed under it, a correction
         # beside the fact it corrects: not twice (~150 chars each, 2026-11-18).
@@ -2835,7 +2836,7 @@ def _used_in_reply(reply: str, shown: list, g) -> set:
         return {fid for fid, f in facts
                 if float((C @ np.asarray(_get_embedding(f["text"]), dtype=np.float32)).max()) >= USE_REPLY_SIM}
     except Exception as e:  # noqa: BLE001 — no embedder: the word match still counts
-        log.debug("reply use skipped: %s", e)
+        log.warning("reply use skipped: %s", e)
         return set()
 
 
@@ -2868,7 +2869,8 @@ async def _tool_confirm(arguments: dict, ctx: str, g) -> list[TextContent]:
     # population: words alone 0.53 precision, 0.11 of real uses; adding cos >=
     # USE_REPLY_SIM 0.73 and 0.33 (work/worker/validate_use.py).
     used_r = _used_in_reply(arguments.get("reply") or "", [str(f).lstrip("#") for f in arguments.get("shown") or []], g)
-    used_r |= {str(f).lstrip("#") for f in arguments.get("facts") or []}
+    if "reply" in arguments and confidence >= 0:   # the hook's own word match; never a refute or a model's call
+        used_r |= {str(f).lstrip("#") for f in arguments.get("facts") or []}
     reply_ok = [f for f in used_r if (gr := _fact_graph(f, g)) and gr.note_used_reply(f)]
     if confirmed or facts_ok or shown_ok or reply_ok:
         _g.save(ctx or None)

@@ -1,6 +1,18 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **"Already seen".** A fact can carry a `situation`: the user's question or
+  problem it answers, as they would raise it again. `pre_turn` matches the
+  message against the situations alone and shows at most one fact the recall
+  missed, as `already seen: "<situation>" -> <fact>`. A generic situation, one
+  near many past messages, must be closer to fire: the user's messages are kept
+  as vectors only, locally. On 44 judged picks from held-out turns, 24 useful of
+  35 against 15 of 22 for a plain threshold. `scripts/backfill_situation.py`
+  fills existing facts. See `NEURON_DEJAVU_*` in docs/CONFIGURATION.md.
+- **Use seen in the reply.** Gray Matter's Stop hook sends the reply; a shown
+  fact the reply says again, by words or by meaning, counts in a new column,
+  `used_reply`, apart from `confirmed`. On 120 judged turns the word match
+  alone caught 0.11 of real uses, with meaning 0.33 at 0.73 precision.
 - **Fewer off-topic facts in the recall.** `pre_turn` now takes 0.10 off a
   fact when neither the message nor the new `around` argument (the previous
   exchange, sent by Gray Matter's hook) names all the words of one of its

@@ -447,14 +447,20 @@ def _msg_record(folder: str, q) -> None:
     import numpy as np
     path, arr = _msg_store(folder, len(q))
     v = np.asarray(q, dtype=np.float16)
-    # ponytail: two workers may append at once; a torn record is dropped on read,
-    # and the cap rewrite can lose one concurrent append. A lock file if it matters.
+    # ponytail: two workers may append at once; a torn tail is cut before the next
+    # append, and the cap rewrite can lose one concurrent append. A lock file if it matters.
     if len(arr) >= MSG_STORE_CAP * 1.2:
         keep = np.vstack([arr[-MSG_STORE_CAP:].astype(np.float16), v[None]])
         open(path, "wb").write(keep.tobytes())
         _MSG_CACHE[path] = (os.path.getsize(path), keep.astype(np.float32))
     else:
         with open(path, "ab") as fh:
+            # A record torn by a killed worker would shift every later one: cut
+            # the file back to whole records before appending (review, 07/12).
+            size = fh.seek(0, os.SEEK_END)
+            if size % (2 * len(q)):
+                fh.truncate(size - size % (2 * len(q)))
+                fh.seek(0, os.SEEK_END)
             fh.write(v.tobytes())
         _MSG_CACHE[path] = (os.path.getsize(path), np.vstack([arr, v[None].astype(np.float32)]))
 
@@ -511,7 +517,7 @@ def deja_vu(query: str, graphs, floor: float, exclude: "set | None" = None, embe
             _path, past = _msg_store(msg_dir, len(q))
             _msg_record(msg_dir, q)
         except OSError as e:
-            log.debug("message store skipped: %s", e)
+            log.warning("message store skipped: %s", e)
     if past is not None and len(past) >= MSG_STORE_MIN:
         v = V[k].astype(np.float32)
         fire = best[1] - _crowd(past, v) - dens_w * _crowd(V.astype(np.float32), v, skip_self=True) >= tau

@@ -468,3 +468,32 @@ def test_deja_vu_gate_charges_a_situation_near_many_past_messages(tmp_path):
     few.mkdir()
     (few / "msgvecs_2.f16").write_bytes(np.array([[1.0, 0.0]] * 5, dtype=np.float16).tobytes())
     assert run(few)[0]["id"] == "a", "too few past messages: the raw floor decides"
+
+
+def test_a_torn_message_record_is_cut_before_the_next_append(tmp_path):
+    """A worker killed mid-write leaves a fragment: the next append must not
+    land after it, or every later record is shifted (review, 07/12)."""
+    import numpy as np
+    from neuron import search
+    d = str(tmp_path)
+    good = np.array([[0.6, 0.8]] * 3, dtype=np.float16)
+    (tmp_path / "msgvecs_2.f16").write_bytes(good.tobytes() + b"\x01")      # 3 records + a torn byte
+    search._MSG_CACHE.clear()
+    search._msg_record(d, [1.0, 0.0])
+    search._MSG_CACHE.clear()                                                # read as another worker would
+    arr = search._msg_store(d, 2)[1]
+    assert arr.shape == (4, 2) and np.allclose(arr[-1], [1.0, 0.0]) and np.allclose(arr[:3], good.astype(np.float32))
+
+
+def test_a_new_version_without_a_situation_keeps_the_old_one():
+    """retire() carries confirmed and shown to the new version, and now the
+    situation too: else a supersede silently drops the fact from deja vu."""
+    from neuron.models import Graph
+    g = Graph()
+    old = g.add_fact("fix", "Stop both worker processes first.", ["worker process"],
+                     situation="pip install fails: file in use")["id"]
+    new = g.add_fact("fix", "Stop the workers, then pip install --no-deps.", ["worker process"], supersedes=old)["id"]
+    assert g.facts[new]["situation"] == "pip install fails: file in use"
+    keep = g.add_fact("fix", "Use the installer instead.", ["worker process"], supersedes=new,
+                      situation="the install path breaks")["id"]
+    assert g.facts[keep]["situation"] == "the install path breaks", "its own situation wins"

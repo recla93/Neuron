@@ -280,5 +280,10 @@ def test_a_reply_that_says_a_fact_again_counts_a_use_apart_from_confirmed(words,
     assert (fix["used_reply"], other["used_reply"], fix["confirmed"]) == (1, 0, 0)
     call("confirm", {"facts": [other["id"]], "shown": [other["id"]], "reply": ""})
     assert other["used_reply"] == 1, "the hook's word match counts as a reply use too"
+    call("confirm", {"facts": [fix["id"]], "confidence": -1, "shown": [], "reply": ""})
+    call("confirm", {"facts": [fix["id"]]})
+    assert fix["used_reply"] == 1, "a refute or the model's own confirm is not a use seen in the reply"
+    call("store_turn", {"facts": [{"kind": "fix", "text": "stop the workers, then pip install --no-deps",
+                                   "concepts": ["worker process"], "supersedes": other["id"]}]})
     again = GraphRegistry(graphs_dir=str(tmp_path)).get()
     assert (again.facts[fix["id"]]["used_reply"], again.facts[other["id"]]["used_reply"]) == (1, 1)
