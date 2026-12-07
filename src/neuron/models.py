@@ -88,6 +88,11 @@ FACT_MAX_CHARS = _env_int("NEURON_FACT_MAX_CHARS", 2000)
 # The injected form of a fact (2026-11-12): a short English line the writing
 # model gives next to the full text. Recall shows it, search still reads the text.
 GIST_MAX_CHARS = _env_int("NEURON_GIST_MAX_CHARS", 120)
+# The situation a fact was born in (2026-12-07): the user's question or problem,
+# in the words they would use again. Recall matches a message against it on its
+# own channel (deja vu); 200 judged messages: 0.54 precision at 0.55, 25 useful
+# facts the fact-text recall never showed.
+SITUATION_MAX_CHARS = _env_int("NEURON_SITUATION_MAX_CHARS", 200)
 
 
 def fact_shown(f: dict) -> str:
@@ -314,7 +319,7 @@ _LINK_UPSERT = (
 # version), active <-> retired (retire_fact: no replacement, reversible).
 _FACT_INSERT = (
     "INSERT OR IGNORE INTO facts (context, id, kind, text, turn, created_at, source, "
-    "supersedes, status, confirmed, gist, shown, owner, space) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+    "supersedes, status, confirmed, gist, shown, situation, owner, space) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
 _CONCEPT_INSERT = ("INSERT OR IGNORE INTO fact_concepts (context, fact_id, keyword) "
                    "VALUES (?,?,?)")
 
@@ -633,7 +638,8 @@ class Graph:
     # ------------------------------------------------------------------
 
     def add_fact(self, kind: str, text: str, concepts, turn: "int | None" = None,
-                 supersedes: "str | None" = None, source: str = "model", gist: str = "") -> dict:
+                 supersedes: "str | None" = None, source: str = "model", gist: str = "",
+                 situation: str = "") -> dict:
         """Store one fact, indexed under ``concepts``. Append-only.
 
         Returns a REPORT, ``{}`` when nothing was stored (empty text):
@@ -663,6 +669,12 @@ class Graph:
                 self._fact_conf.add(twin["id"])
                 self._dirty = True
                 report["gist_added"] = True
+            s = " ".join(str(situation or "").split())[:SITUATION_MAX_CHARS]   # same rule as the gist
+            if s and not twin.get("situation"):
+                twin["situation"] = s
+                self._fact_conf.add(twin["id"])
+                self._dirty = True
+                report["situation_added"] = True
             for kw in concepts:
                 if kw not in twin["concepts"]:
                     twin["concepts"].append(kw)
@@ -678,7 +690,8 @@ class Graph:
                     "created_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
                     "source": source, "supersedes": None, "status": "active",
                     "concepts": concepts, "confirmed": 0, "shown": 0,
-                    "gist": " ".join(str(gist or "").split())[:GIST_MAX_CHARS]}
+                    "gist": " ".join(str(gist or "").split())[:GIST_MAX_CHARS],
+                    "situation": " ".join(str(situation or "").split())[:SITUATION_MAX_CHARS]}
             self.facts[fid] = fact
             self._new_facts.add(fid)
             self._new_concepts.update((fid, kw) for kw in concepts)
@@ -1394,6 +1407,9 @@ class Graph:
         # The gist (2026-11-12), same rule: an older store reads ''.
         if self._table_cols(conn, "facts") and "gist" not in self._table_cols(conn, "facts"):
             conn.execute("ALTER TABLE facts ADD COLUMN gist TEXT NOT NULL DEFAULT ''")
+        # The situation (2026-12-07), same rule.
+        if self._table_cols(conn, "facts") and "situation" not in self._table_cols(conn, "facts"):
+            conn.execute("ALTER TABLE facts ADD COLUMN situation TEXT NOT NULL DEFAULT ''")
 
     @staticmethod
     def _create_unique(conn, name: str, table: str, cols: str, *, dedupe_group: str) -> None:
@@ -1760,6 +1776,7 @@ class Graph:
                 confirmed  INTEGER NOT NULL DEFAULT 0,
                 gist       TEXT NOT NULL DEFAULT '',
                 shown      INTEGER NOT NULL DEFAULT 0,
+                situation  TEXT NOT NULL DEFAULT '',
                 PRIMARY KEY (context, id));
             CREATE TABLE IF NOT EXISTS fact_concepts (
                 context TEXT NOT NULL DEFAULT 'default',
@@ -2038,7 +2055,8 @@ class Graph:
             who = (owner_identity(), current_space())
             conn.executemany(_FACT_INSERT, [
                 (context, f["id"], f["kind"], f["text"], f["turn"], f["created_at"],
-                 f["source"], f["supersedes"], f["status"], f.get("confirmed", 0), f.get("gist", ""), f.get("shown", 0)) + who
+                 f["source"], f["supersedes"], f["status"], f.get("confirmed", 0), f.get("gist", ""), f.get("shown", 0),
+                 f.get("situation", "")) + who
                 for f in rows])
         if self._new_concepts:
             conn.executemany(_CONCEPT_INSERT,
@@ -2052,9 +2070,9 @@ class Graph:
                              [(self.facts[fid]["status"], context, fid)
                               for fid in self._fact_status if fid in self.facts])
         if self._fact_conf:
-            conn.executemany("UPDATE facts SET confirmed=?, shown=?, gist=? WHERE context=? AND id=?",
+            conn.executemany("UPDATE facts SET confirmed=?, shown=?, gist=?, situation=? WHERE context=? AND id=?",
                              [(self.facts[fid].get("confirmed", 0), self.facts[fid].get("shown", 0),
-                               self.facts[fid].get("gist", ""), context, fid)
+                               self.facts[fid].get("gist", ""), self.facts[fid].get("situation", ""), context, fid)
                               for fid in self._fact_conf if fid in self.facts])
 
     def _save_reconcile(self, conn, context: str, *, write_vectors: bool = True) -> None:
@@ -2277,7 +2295,7 @@ class Graph:
                 cols = "id, kind, text, turn, created_at, source, supersedes, status"
                 have = self._table_cols(conn, "facts")
                 # The same for `gist`: absent from a store not yet saved by 6.11.
-                extra = [c for c in ("confirmed", "gist", "shown") if c in have]
+                extra = [c for c in ("confirmed", "gist", "shown", "situation") if c in have]
                 for row in conn.execute(
                         f"SELECT {', '.join([cols, *extra])} FROM facts WHERE context=?", (context,)):
                     fid, kind, text, turn, created, source, sup, status = row[:8]
@@ -2287,7 +2305,8 @@ class Graph:
                                        "supersedes": sup, "status": status, "concepts": [],
                                        "confirmed": more.get("confirmed") or 0,
                                        "gist": more.get("gist") or "",
-                                       "shown": more.get("shown") or 0}
+                                       "shown": more.get("shown") or 0,
+                                       "situation": more.get("situation") or ""}
                 for fid, kw in conn.execute(
                         "SELECT fact_id, keyword FROM fact_concepts WHERE context=?", (context,)):
                     if fid in self.facts:

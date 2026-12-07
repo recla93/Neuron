@@ -133,6 +133,12 @@ FACT_DELTA = _config.env_float("NEURON_FACT_DELTA", 0.15)   # a fact is kept wit
 # 0.50 gave precision 0.30 -> 0.34 but bench recall 0.606 -> 0.515, so it stays.
 FACT_RECALL_K    = _config.env_int("NEURON_FACT_RECALL_K", 3)
 FACT_MIN_SCORE   = _config.env_float("NEURON_FACT_MIN_SCORE", 0.40)
+# Deja vu (2026-12-07): the message against the facts' situations, one fact at
+# most, above this cosine. 200 judged messages (work/worker/dejavu.py): 0.55 ->
+# 57 messages, 0.54 precision, 25 useful facts the fact recall missed; 0.60 ->
+# 31, 0.63. 0.60 chosen live: at 0.55 a weak runner-up surfaced once the best
+# match was already shown. 0 turns it off.
+DEJAVU_MIN = _config.env_float("NEURON_DEJAVU_MIN", 0.60)
 FACT_NAMED_BONUS = _config.env_float("NEURON_FACT_NAMED_BONUS", 0.20)
 # Wording shared with the message (search._lexical), 2026-11-16: see _search_facts.
 FACT_LEX_BONUS   = _config.env_float("NEURON_FACT_LEX_BONUS", 0.15)
@@ -697,6 +703,12 @@ def _all_tools() -> list[Tool]:
                                          "description": "Optional: the fact for a machine, ENGLISH ONLY, terse, max ~100 chars, e.g. "
                                                         "'fix: daemon log locked on purge -> retry rmtree 30s'. "
                                                         "Recall shows it instead of the text."},
+                                "situation": {"type": "string",
+                                              "description": "The user's question or problem this fact answers, as they "
+                                                             "would raise it again, max ~25 words (e.g. 'What is still "
+                                                             "missing before the release?'; for an error its exact words, "
+                                                             "file and tool). Not what was done. A later message like it "
+                                                             "brings the fact back as 'already seen'."},
                                 "evidence": {"type": "string",
                                              "description": "Required for kind procedure: the outcome that proved the steps "
                                                             "(gate passed, smoke passed, user correction, commit id). "
@@ -1435,7 +1447,7 @@ def _parse_facts(arguments: dict, notes: list) -> list[dict]:
         link = item.get("link") if isinstance(item.get("link"), dict) else None
         out.append({"kind": kind, "text": text, "concepts": cs[:5],
                     "supersedes": item.get("supersedes"), "gist": str(item.get("gist") or ""),
-                    "link": link})
+                    "situation": str(item.get("situation") or ""), "link": link})
     if len(raw) > MAX_FACTS_PER_TURN:
         notes.append(f"kept the first {MAX_FACTS_PER_TURN} facts of {len(raw)}")
     ep = str(arguments.get("episode", "") or "").strip()
@@ -1643,7 +1655,8 @@ async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
             # a fact of the project closes a pending: it stays here, the pending retires there
             _sup, _closes = None, str(_sup).lstrip("#")
         rep = tg.add_fact(f["kind"], f["text"], cs or list(keywords), turn,
-                          supersedes=_sup, gist=f.get("gist", ""), source=_author)
+                          supersedes=_sup, gist=f.get("gist", ""), situation=f.get("situation", ""),
+                          source=_author)
         if not rep:
             continue
         _n_restated += bool(rep.get("duplicate"))
@@ -1652,6 +1665,7 @@ async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
         _fact_report.append(f"#{rep['id']} {g_kind}"
                             + (" (already stored)" if rep.get("duplicate") else "")
                             + (", gist added" if rep.get("gist_added") else "")
+                            + (", situation added" if rep.get("situation_added") else "")
                             + (f" supersedes #{rep['superseded']}" if rep.get("superseded") else ""))
         if _closes:
             if _pg.retire(_closes, rep["id"], mark=False, by=tg):
@@ -2513,6 +2527,19 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
                     _seen.add(f["id"])
                     _hits.append((f, 0.0, kw))
     _hits = [h for h in _hits if h[0]["id"] not in _seen_ids]   # the no-vector path above
+    # Deja vu: a fact whose situation is this message's, on its own channel and
+    # above the facts. Only one the recall did not already bring.
+    _dv = None
+    if DEJAVU_MIN > 0 and _fact_q:
+        try:
+            _dv = _search.deja_vu(_fact_q, [g_pt, *(gr for _l, gr in _other_graphs(g_pt))], DEJAVU_MIN,
+                                  _seen_ids | {h[0]["id"] for h in _hits},
+                                  embed=None if _get_embedding is _search._get_embedding else _get_embedding)
+        except Exception as _e:  # noqa: BLE001 — no embedder: no deja vu, the recall still answers
+            log.debug("deja vu skipped: %s", _e)
+    if _dv:
+        _f = _dv[0]
+        parts_pt.append(f"already seen: \"{_f['situation']}\" -> " + _fact_line(g_pt, _f, "situation"))
     if _hits:
         # A solution recalled with its procedure is listed under it, a correction
         # beside the fact it corrects: not twice (~150 chars each, 2026-11-18).
@@ -2606,7 +2633,7 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
                         f"(best={_best_sim:.2f}, threshold={_min_rel:.2f})")
         # The bridges to other contexts stay: they say where to look, and they
         # are the only useful thing when nothing is here.
-        parts_pt = [pp for pp in parts_pt if pp.startswith(("other contexts:", "facts:"))]
+        parts_pt = [pp for pp in parts_pt if pp.startswith(("other contexts:", "already seen:", "facts:"))]
         lks, nodes_pt = [], []
     # The inbox reads every graph already: "far from this context" says nothing there.
     # Nor does a message of a few words: its vector is one word's, and a lone
@@ -2730,7 +2757,7 @@ async def _tool_move_facts(arguments: dict, ctx: str, g) -> list[TextContent]:
         if src is dst or not f or f["status"] != "active":
             continue
         rep = dst.add_fact(f["kind"], f["text"], f["concepts"], gist=f.get("gist", ""),
-                           source=f.get("source", "model"))
+                           situation=f.get("situation", ""), source=f.get("source", "model"))
         # A moved fact keeps its date: stamped today, an old progress would
         # open the target's sessions as its latest state.
         if rep.get("id") in dst.facts and not rep.get("duplicate"):

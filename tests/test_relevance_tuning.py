@@ -241,6 +241,37 @@ def test_the_handoff_comes_before_the_profile(tmp_path, monkeypatch):
     assert out.index("last: ") < out.index("profile: "), out
 
 
+def test_a_message_like_a_facts_situation_brings_it_back_as_already_seen(tmp_path, monkeypatch):
+    """2026-12-07: the situation a fact was born in, on its own channel. The fix
+    says nothing the message says, so the fact recall misses it; its situation
+    is the message's, so it comes back, above the facts, once."""
+    g, call = _setup(tmp_path, monkeypatch, {"install": [1.0, 0.0, 0.0], "ricetta": [0.0, 1.0, 0.0]})
+    out = call("store_turn", {"facts": [{"kind": "fix", "text": "Stop both worker processes first.",
+                                         "concepts": ["worker process"],
+                                         "situation": "pip install fails: the file is used by another process"}]})
+    fid = next(i for i, f in g.facts.items() if f["text"].startswith("Stop both"))
+    assert g.facts[fid]["situation"].startswith("pip install fails"), out
+    hit = call("pre_turn", {"topic": "pip install fails again, file in use"})
+    assert f"already seen: \"pip install fails" in hit and f"#{fid}" in hit, hit
+    assert hit.index("already seen:") < hit.index(f"#{fid}") and hit.count(f"#{fid}") == 1, hit
+    assert "already seen:" not in call("pre_turn", {"topic": "una ricetta per la carbonara"})
+    monkeypatch.setattr(S, "DEJAVU_MIN", 0.0)          # 0 turns it off
+    assert "already seen:" not in call("pre_turn", {"topic": "pip install fails again, file in use"})
+
+
+def test_a_restated_fact_gets_its_missing_situation_and_keeps_it_on_reload(tmp_path):
+    from neuron.models import Graph
+    g = Graph()
+    a = g.add_fact("fix", "Stop both worker processes first.", ["deploy"])
+    rep = g.add_fact("fix", "Stop both worker processes first.", ["deploy"], situation="pip install fails")
+    assert rep["duplicate"] and rep["situation_added"] and g.facts[a["id"]]["situation"] == "pip install fails"
+    path = str(tmp_path / "g.db")
+    g.save_sqlite(path)
+    h = Graph()
+    h.load_sqlite(path)
+    assert h.facts[a["id"]]["situation"] == "pip install fails"
+
+
 def test_a_handoff_retires_the_previous_one_and_opens_the_next_session(tmp_path, monkeypatch):
     """2026-11-18: the newest progress facts were the day's small steps; the
     session opens with the current handoff instead, and only one is current."""

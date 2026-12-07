@@ -423,6 +423,37 @@ def _fact_text(f: dict) -> str:
     return ", ".join(f["concepts"]) + ". " + f["text"]
 
 
+def deja_vu(query: str, graphs, floor: float, exclude: "set | None" = None, embed=None):
+    """The active fact whose SITUATION is closest to ``query``, as (fact, cosine),
+    or None below ``floor``. Its own channel, not a term of the fact score: the
+    situation appended to the fact text was at par on 200 judged messages, the
+    message matched against the situation alone gave 0.54 precision at 0.55 and
+    25 useful facts the fact recall missed (work/worker/dejavu.py, 2026-12-07)."""
+    exclude = exclude or set()
+    best = None
+    q = None
+    for g in graphs:
+        cands = [f for f in getattr(g, "facts", {}).values()
+                 if f["status"] == "active" and f.get("situation") and f["id"] not in exclude]
+        if not cands:
+            continue
+        import numpy as np
+        q = q if q is not None else np.asarray((embed or _get_embedding)(query), dtype=np.float64)
+        if embed:      # a caller's own embedding (tests): never mixed with the model's cache
+            pairs = [(f, np.asarray(embed(f["situation"]), dtype=np.float64)) for f in cands]
+        else:          # arrays converted once per text (_as_np): converting each call doubled pre_turn
+            eid = _ensure_recall_vecs(g)
+            pairs = [(f, _as_np((eid, f["situation"]), v)) for f in cands
+                     if (v := _RECALL_VECS.get((eid, f["situation"]))) is not None]
+        if not pairs:
+            continue
+        sims = np.stack([v for _f, v in pairs]) @ q
+        k = int(sims.argmax())
+        if sims[k] >= floor and (best is None or sims[k] > best[1]):
+            best = (pairs[k][0], float(sims[k]))
+    return best
+
+
 def _ensure_recall_vecs(graph, per: "dict | None" = None) -> int:
     """Make sure every recall text of ``graph`` has a vector: the nodes' texts
     (_recall_texts) and the facts' (_fact_text), in ONE cache, so the prune
@@ -439,8 +470,8 @@ def _ensure_recall_vecs(graph, per: "dict | None" = None) -> int:
     persist = _persistable(emb)
     if per is None:
         per = {nd.keyword: _recall_texts(graph, nd) for nd in graph.nodes}
-    facts = {_fact_text(f) for f in getattr(graph, "facts", {}).values()
-             if f["status"] == "active"}
+    facts = {t for f in getattr(graph, "facts", {}).values() if f["status"] == "active"
+             for t in (_fact_text(f), f.get("situation")) if t}   # the situation: deja_vu's own text
     texts = {t for ts in per.values() for t in ts} | facts
     _RECALL_LIVE[id(graph)] = texts
     keep = set().union(*_RECALL_LIVE.values())
