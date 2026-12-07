@@ -139,6 +139,10 @@ FACT_MIN_SCORE   = _config.env_float("NEURON_FACT_MIN_SCORE", 0.40)
 # 31, 0.63. 0.60 chosen live: at 0.55 a weak runner-up surfaced once the best
 # match was already shown. 0 turns it off.
 DEJAVU_MIN = _config.env_float("NEURON_DEJAVU_MIN", 0.60)
+# Past user messages kept as vectors (never text) in the graphs folder: with 100 or
+# more, the gate becomes cos - crowding >= DEJAVU_TAU (search.deja_vu). 0 = no store.
+DEJAVU_MSG_STORE = _config.env_int("NEURON_DEJAVU_MSG_STORE", 1) > 0
+DEJAVU_TAU = _config.env_float("NEURON_DEJAVU_TAU", -0.056)
 FACT_NAMED_BONUS = _config.env_float("NEURON_FACT_NAMED_BONUS", 0.20)
 # Wording shared with the message (search._lexical), 2026-11-16: see _search_facts.
 FACT_LEX_BONUS   = _config.env_float("NEURON_FACT_LEX_BONUS", 0.15)
@@ -2534,7 +2538,8 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
         try:
             _dv = _search.deja_vu(_fact_q, [g_pt, *(gr for _l, gr in _other_graphs(g_pt))], DEJAVU_MIN,
                                   _seen_ids | {h[0]["id"] for h in _hits},
-                                  embed=None if _get_embedding is _search._get_embedding else _get_embedding)
+                                  embed=None if _get_embedding is _search._get_embedding else _get_embedding,
+                                  msg_dir=GRAPHS_DIR if DEJAVU_MSG_STORE else "", tau=DEJAVU_TAU)
         except Exception as _e:  # noqa: BLE001 — no embedder: no deja vu, the recall still answers
             log.debug("deja vu skipped: %s", _e)
     if _dv:

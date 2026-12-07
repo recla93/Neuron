@@ -443,3 +443,28 @@ def test_deja_vu_fires_no_runner_up_when_the_best_fact_is_excluded():
     assert search.deja_vu("icon gone", [g], 0.6, embed=emb)[0]["id"] == "a"
     assert search.deja_vu("icon gone", [g], 0.6, exclude={"a"}, embed=emb) is None, \
         "the best was already shown: the runner-up must not take its place"
+
+
+def test_deja_vu_gate_charges_a_situation_near_many_past_messages(tmp_path):
+    from types import SimpleNamespace
+    import numpy as np
+    from neuron import search
+    vec = {"q": [0.8, 0.6], "status of the release": [1.0, 0.0], "pip install fails": [0.0, 1.0]}
+    fact = lambda i, s: {"id": i, "status": "active", "situation": s}
+    g = SimpleNamespace(facts={"a": fact("a", "status of the release"), "b": fact("b", "pip install fails")})
+    emb = lambda t: vec[t]
+    run = lambda d: search.deja_vu("q", [g], 0.6, embed=emb, msg_dir=str(d))
+    assert search.deja_vu("q", [g], 0.6, embed=emb)[0]["id"] == "a", "no store: the raw floor decides"
+
+    generic, other = tmp_path / "generic", tmp_path / "other"
+    for d, past in ((generic, [1.0, 0.0]), (other, [0.0, 1.0])):
+        d.mkdir()
+        (d / "msgvecs_2.f16").write_bytes(np.array([past] * search.MSG_STORE_MIN, dtype=np.float16).tobytes())
+    assert run(generic) is None, "every past message sits on this situation: it is generic, it pays"
+    assert run(other)[0]["id"] == "a", "past messages elsewhere: the same situation fires"
+    assert len(search._msg_store(str(other), 2)[1]) == search.MSG_STORE_MIN + 1, "the message is recorded after"
+
+    few = tmp_path / "few"
+    few.mkdir()
+    (few / "msgvecs_2.f16").write_bytes(np.array([[1.0, 0.0]] * 5, dtype=np.float16).tobytes())
+    assert run(few)[0]["id"] == "a", "too few past messages: the raw floor decides"

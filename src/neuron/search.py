@@ -423,38 +423,101 @@ def _fact_text(f: dict) -> str:
     return ", ".join(f["concepts"]) + ". " + f["text"]
 
 
-def deja_vu(query: str, graphs, floor: float, exclude: "set | None" = None, embed=None):
+# The user's past messages as vectors only (never text), for the deja vu gate: one
+# float16 file per embedding size in the graphs folder, the newest MSG_STORE_CAP kept.
+MSG_STORE_CAP = 5000
+MSG_STORE_MIN = 100        # below this the raw floor decides: the crowding needs neighbours
+_MSG_CACHE: dict = {}      # path -> (file size, float32 array)
+
+
+def _msg_store(folder: str, dim: int):
+    import numpy as np
+    path = os.path.join(folder, f"msgvecs_{dim}.f16")
+    size = os.path.getsize(path) if os.path.exists(path) else 0
+    hit = _MSG_CACHE.get(path)
+    if hit is None or hit[0] != size:            # another worker appended: reload
+        raw = open(path, "rb").read() if size else b""
+        raw = raw[:len(raw) - len(raw) % (2 * dim)]   # a torn last record is dropped
+        hit = (size, np.frombuffer(raw, dtype=np.float16).reshape(-1, dim).astype(np.float32))
+        _MSG_CACHE[path] = hit
+    return path, hit[1]
+
+
+def _msg_record(folder: str, q) -> None:
+    import numpy as np
+    path, arr = _msg_store(folder, len(q))
+    v = np.asarray(q, dtype=np.float16)
+    # ponytail: two workers may append at once; a torn record is dropped on read,
+    # and the cap rewrite can lose one concurrent append. A lock file if it matters.
+    if len(arr) >= MSG_STORE_CAP * 1.2:
+        keep = np.vstack([arr[-MSG_STORE_CAP:].astype(np.float16), v[None]])
+        open(path, "wb").write(keep.tobytes())
+        _MSG_CACHE[path] = (os.path.getsize(path), keep.astype(np.float32))
+    else:
+        with open(path, "ab") as fh:
+            fh.write(v.tobytes())
+        _MSG_CACHE[path] = (os.path.getsize(path), np.vstack([arr, v[None].astype(np.float32)]))
+
+
+def _crowd(vecs, v, k: int = 20, skip_self: bool = False) -> float:
+    """Mean cosine of ``v`` to its ``k`` nearest rows of ``vecs``."""
+    import numpy as np
+    s = np.sort(vecs @ v)
+    if skip_self:
+        s = s[:-1]
+    return float(s[-k:].mean()) if len(s) else 0.0
+
+
+def deja_vu(query: str, graphs, floor: float, exclude: "set | None" = None, embed=None,
+            msg_dir: str = "", tau: float = -0.056, dens_w: float = 0.25):
     """The active fact whose SITUATION is closest to ``query``, as (fact, cosine),
-    or None below ``floor``. Its own channel, not a term of the fact score: the
-    situation appended to the fact text was at par on 200 judged messages, the
-    message matched against the situation alone gave 0.54 precision at 0.55 and
-    25 useful facts the fact recall missed (work/worker/dejavu.py, 2026-12-07).
+    or None. Its own channel, not a term of the fact score: the situation appended
+    to the fact text was at par on 200 judged messages, the message matched against
+    the situation alone gave 0.54 precision at 0.55 and 25 useful facts the fact
+    recall missed (work/worker/dejavu.py, 2026-12-07).
     The best is taken over ALL active facts, then dropped if ``exclude`` holds it:
     excluding first let a weak runner-up fire once the right fact was already
-    shown (live, 2026-12-07), and the offline measure never fired runner-ups."""
+    shown (live, 2026-12-07), and the offline measure never fired runner-ups.
+    Gate: with ``msg_dir`` and at least MSG_STORE_MIN past messages there, the
+    best fires if cos - crowd(its 20 nearest past messages) - dens_w * crowd(its
+    20 nearest other situations) >= tau; a generic situation sits near many
+    messages and pays for it. 44 judged picks on 231 held-out turns: 24 useful of
+    35 against 15 of 22 for the raw floor, same precision (deja2.py). Otherwise
+    the raw ``floor``. The message is recorded after it is scored."""
+    import numpy as np
     exclude = exclude or set()
-    best = None
-    q = None
+    pairs = []
     for g in graphs:
         cands = [f for f in getattr(g, "facts", {}).values()
                  if f["status"] == "active" and f.get("situation")]
         if not cands:
             continue
-        import numpy as np
-        q = q if q is not None else np.asarray((embed or _get_embedding)(query), dtype=np.float64)
         if embed:      # a caller's own embedding (tests): never mixed with the model's cache
-            pairs = [(f, np.asarray(embed(f["situation"]), dtype=np.float64)) for f in cands]
+            pairs += [(f, np.asarray(embed(f["situation"]), dtype=np.float64)) for f in cands]
         else:          # arrays converted once per text (_as_np): converting each call doubled pre_turn
             eid = _ensure_recall_vecs(g)
-            pairs = [(f, _as_np((eid, f["situation"]), v)) for f in cands
-                     if (v := _RECALL_VECS.get((eid, f["situation"]))) is not None]
-        if not pairs:
-            continue
-        sims = np.stack([v for _f, v in pairs]) @ q
-        k = int(sims.argmax())
-        if sims[k] >= floor and (best is None or sims[k] > best[1]):
-            best = (pairs[k][0], float(sims[k]))
-    return None if best is None or best[0]["id"] in exclude else best
+            pairs += [(f, _as_np((eid, f["situation"]), v)) for f in cands
+                      if (v := _RECALL_VECS.get((eid, f["situation"]))) is not None]
+    if not pairs:
+        return None
+    q = np.asarray((embed or _get_embedding)(query), dtype=np.float64)
+    V = np.stack([v for _f, v in pairs])
+    sims = V @ q
+    k = int(sims.argmax())
+    best = (pairs[k][0], float(sims[k]))
+    past = None
+    if msg_dir:
+        try:
+            _path, past = _msg_store(msg_dir, len(q))
+            _msg_record(msg_dir, q)
+        except OSError as e:
+            log.debug("message store skipped: %s", e)
+    if past is not None and len(past) >= MSG_STORE_MIN:
+        v = V[k].astype(np.float32)
+        fire = best[1] - _crowd(past, v) - dens_w * _crowd(V.astype(np.float32), v, skip_self=True) >= tau
+    else:
+        fire = best[1] >= floor
+    return None if not fire or best[0]["id"] in exclude else best
 
 
 def _ensure_recall_vecs(graph, per: "dict | None" = None) -> int:
