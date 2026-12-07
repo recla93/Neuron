@@ -2679,16 +2679,19 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
     # budget resta quello di sempre ma si applica al contesto, che e' la
     # parte che puo' crescere.
     ctx_out_pt = _fit(ctx_text_pt, char_budget_pt)
+    if _profile:   # its own cap, outside the context budget: never cut by it
+        ctx_out_pt = "profile: " + " | ".join(
+            f"[{f['kind']}] {fact_shown(f)} #{f['id']}" for f in _profile) + (
+            f" | {ctx_out_pt}" if parts_pt else "")
+    # The handoff BEFORE the profile: the hook's budget cuts the tail, and on
+    # 2026-12-07 a fresh Codex session got 2360 chars of pendings, then the
+    # profile to the 5000 cap, and "last:" not at all.
     if _last:      # like the profile: once per session, outside the context budget
         ctx_out_pt = "last: " + " | ".join(
             # always its day: "where we stopped" is a question of when
             f"[{f['kind']}] {fact_shown(f)} #{f['id']} ({f['created_at'][8:10]}/{f['created_at'][5:7]})"
             for f in _last) + (
-            f" | {ctx_out_pt}" if parts_pt else "")
-    if _profile:   # its own cap, outside the context budget: never cut by it
-        ctx_out_pt = "profile: " + " | ".join(
-            f"[{f['kind']}] {fact_shown(f)} #{f['id']}" for f in _profile) + (
-            f" | {ctx_out_pt}" if parts_pt or _last else "")
+            f" | {ctx_out_pt}" if parts_pt or _profile else "")
     if _pend:      # first of all: what is left to do (a hook budget cuts the tail)
         ctx_out_pt = "pending: " + " | ".join(_pending_line(f) for f in _pend) + (
             f" | +{_pend_more} more pending" if _pend_more else "") + (

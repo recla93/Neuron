@@ -229,6 +229,18 @@ def test_session_start_says_where_the_work_stopped(tmp_path, monkeypatch):
     assert "last:" not in call("pre_turn", {"topic": "dove eravamo con neuron?"}), "only at session start"
 
 
+def test_the_handoff_comes_before_the_profile(tmp_path, monkeypatch):
+    """2026-12-07: hooks cut the session's first block at 5000 chars from the
+    end; with pendings then the profile first, a fresh Codex session got no
+    "last:" at all. Where the work stopped outranks the user's habits."""
+    g, call = _setup(tmp_path, monkeypatch, {})
+    g.add_fact("habit", "commit only after a usage test", ["commit"], 1)
+    g.add_fact("progress", "Handoff: bench done, release next.", ["handoff"], 2)
+    out = call("pre_turn", {"topic": "dove eravamo?", "profile": True})
+    assert "last: " in out and "profile: " in out, out
+    assert out.index("last: ") < out.index("profile: "), out
+
+
 def test_a_handoff_retires_the_previous_one_and_opens_the_next_session(tmp_path, monkeypatch):
     """2026-11-18: the newest progress facts were the day's small steps; the
     session opens with the current handoff instead, and only one is current."""
