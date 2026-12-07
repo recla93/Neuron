@@ -127,9 +127,11 @@ SEMANTIC_DEDUP_THRESHOLD = 0.90
 # separates cleanly: right fact 0.37-0.64, best wrong one <= 0.20.
 VEC_FALLBACK_DELTA = 0.20   # vector-fallback node kept if within this of the best
 FACT_DELTA = _config.env_float("NEURON_FACT_DELTA", 0.15)   # a fact is kept within this of the best
-# ADR-015 D7, tuned on bench/recall.json v1 (see search._search_facts). K 3 -> 2
-# on 2026-11-15: on v2 and both English sets, same facts found, 1-3 fewer wrong.
-FACT_RECALL_K    = _config.env_int("NEURON_FACT_RECALL_K", 3)   # 3 with mpnet (2026-11-27)
+# ADR-015 D7, tuned on bench/recall.json v1 (see search._search_facts). K was 2
+# from 2026-11-15 (1-3 fewer wrong on v2 and the English sets), 3 again with mpnet
+# (2026-11-27). Floor 0.40 re-checked 2026-12-06 on 200 real messages judged blind:
+# 0.50 gave precision 0.30 -> 0.34 but bench recall 0.606 -> 0.515, so it stays.
+FACT_RECALL_K    = _config.env_int("NEURON_FACT_RECALL_K", 3)
 FACT_MIN_SCORE   = _config.env_float("NEURON_FACT_MIN_SCORE", 0.40)
 FACT_NAMED_BONUS = _config.env_float("NEURON_FACT_NAMED_BONUS", 0.20)
 # Wording shared with the message (search._lexical), 2026-11-16: see _search_facts.
