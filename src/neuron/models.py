@@ -319,7 +319,7 @@ _LINK_UPSERT = (
 # version), active <-> retired (retire_fact: no replacement, reversible).
 _FACT_INSERT = (
     "INSERT OR IGNORE INTO facts (context, id, kind, text, turn, created_at, source, "
-    "supersedes, status, confirmed, gist, shown, situation, owner, space) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+    "supersedes, status, confirmed, gist, shown, situation, used_reply, owner, space) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
 _CONCEPT_INSERT = ("INSERT OR IGNORE INTO fact_concepts (context, fact_id, keyword) "
                    "VALUES (?,?,?)")
 
@@ -691,7 +691,7 @@ class Graph:
                     "source": source, "supersedes": None, "status": "active",
                     "concepts": concepts, "confirmed": 0, "shown": 0,
                     "gist": " ".join(str(gist or "").split())[:GIST_MAX_CHARS],
-                    "situation": " ".join(str(situation or "").split())[:SITUATION_MAX_CHARS]}
+                    "situation": " ".join(str(situation or "").split())[:SITUATION_MAX_CHARS], "used_reply": 0}
             self.facts[fid] = fact
             self._new_facts.add(fid)
             self._new_concepts.update((fid, kw) for kw in concepts)
@@ -855,6 +855,18 @@ class Graph:
         if not f or n <= 0:
             return False
         f["shown"] = f.get("shown", 0) + int(n)
+        self._fact_conf.add(f["id"])
+        self._dirty = True
+        return True
+
+    def note_used_reply(self, fid: str) -> bool:
+        """One use seen in the REPLY itself (2026-12-07), apart from `confirmed`,
+        which also inherits a superseded fact's count and counts #id citations:
+        the evidence a fact proved itself, for a later 'verified' state."""
+        f = self.facts.get(str(fid).lstrip("#"))
+        if not f:
+            return False
+        f["used_reply"] = f.get("used_reply", 0) + 1
         self._fact_conf.add(f["id"])
         self._dirty = True
         return True
@@ -1410,6 +1422,9 @@ class Graph:
         # The situation (2026-12-07), same rule.
         if self._table_cols(conn, "facts") and "situation" not in self._table_cols(conn, "facts"):
             conn.execute("ALTER TABLE facts ADD COLUMN situation TEXT NOT NULL DEFAULT ''")
+        # Uses seen in the reply alone (2026-12-07), same rule.
+        if self._table_cols(conn, "facts") and "used_reply" not in self._table_cols(conn, "facts"):
+            conn.execute("ALTER TABLE facts ADD COLUMN used_reply INTEGER NOT NULL DEFAULT 0")
 
     @staticmethod
     def _create_unique(conn, name: str, table: str, cols: str, *, dedupe_group: str) -> None:
@@ -1777,6 +1792,7 @@ class Graph:
                 gist       TEXT NOT NULL DEFAULT '',
                 shown      INTEGER NOT NULL DEFAULT 0,
                 situation  TEXT NOT NULL DEFAULT '',
+                used_reply INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (context, id));
             CREATE TABLE IF NOT EXISTS fact_concepts (
                 context TEXT NOT NULL DEFAULT 'default',
@@ -2056,7 +2072,7 @@ class Graph:
             conn.executemany(_FACT_INSERT, [
                 (context, f["id"], f["kind"], f["text"], f["turn"], f["created_at"],
                  f["source"], f["supersedes"], f["status"], f.get("confirmed", 0), f.get("gist", ""), f.get("shown", 0),
-                 f.get("situation", "")) + who
+                 f.get("situation", ""), f.get("used_reply", 0)) + who
                 for f in rows])
         if self._new_concepts:
             conn.executemany(_CONCEPT_INSERT,
@@ -2070,9 +2086,11 @@ class Graph:
                              [(self.facts[fid]["status"], context, fid)
                               for fid in self._fact_status if fid in self.facts])
         if self._fact_conf:
-            conn.executemany("UPDATE facts SET confirmed=?, shown=?, gist=?, situation=? WHERE context=? AND id=?",
+            conn.executemany("UPDATE facts SET confirmed=?, shown=?, gist=?, situation=?, used_reply=? "
+                             "WHERE context=? AND id=?",
                              [(self.facts[fid].get("confirmed", 0), self.facts[fid].get("shown", 0),
-                               self.facts[fid].get("gist", ""), self.facts[fid].get("situation", ""), context, fid)
+                               self.facts[fid].get("gist", ""), self.facts[fid].get("situation", ""),
+                               self.facts[fid].get("used_reply", 0), context, fid)
                               for fid in self._fact_conf if fid in self.facts])
 
     def _save_reconcile(self, conn, context: str, *, write_vectors: bool = True) -> None:
@@ -2295,7 +2313,7 @@ class Graph:
                 cols = "id, kind, text, turn, created_at, source, supersedes, status"
                 have = self._table_cols(conn, "facts")
                 # The same for `gist`: absent from a store not yet saved by 6.11.
-                extra = [c for c in ("confirmed", "gist", "shown", "situation") if c in have]
+                extra = [c for c in ("confirmed", "gist", "shown", "situation", "used_reply") if c in have]
                 for row in conn.execute(
                         f"SELECT {', '.join([cols, *extra])} FROM facts WHERE context=?", (context,)):
                     fid, kind, text, turn, created, source, sup, status = row[:8]
@@ -2306,7 +2324,8 @@ class Graph:
                                        "confirmed": more.get("confirmed") or 0,
                                        "gist": more.get("gist") or "",
                                        "shown": more.get("shown") or 0,
-                                       "situation": more.get("situation") or ""}
+                                       "situation": more.get("situation") or "",
+                                       "used_reply": more.get("used_reply") or 0}
                 for fid, kw in conn.execute(
                         "SELECT fact_id, keyword FROM fact_concepts WHERE context=?", (context,)):
                     if fid in self.facts:

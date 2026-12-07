@@ -2818,6 +2818,27 @@ async def _tool_retire(arguments: dict, ctx: str, g) -> list[TextContent]:
     return [TextContent(type="text", text=json.dumps(out, ensure_ascii=False))]
 
 
+USE_REPLY_SIM = _config.env_float("NEURON_USE_REPLY_SIM", 0.60)
+USE_REPLY_CHUNKS = 40
+
+
+def _used_in_reply(reply: str, shown: list, g) -> set:
+    """The shown facts the reply says again: the max cosine of the fact's text
+    to a reply line or sentence reaches USE_REPLY_SIM. Empty without an embedder."""
+    chunks = [c.strip() for c in re.split(r"\n+|(?<=[.!?])\s+", str(reply)) if len(c.strip()) >= 25][:USE_REPLY_CHUNKS]
+    facts = [(fid, gr.facts[fid]) for fid in shown if (gr := _fact_graph(fid, g)) and fid in gr.facts]
+    if USE_REPLY_SIM <= 0 or not chunks or not facts:
+        return set()
+    try:
+        import numpy as np
+        C = np.stack([np.asarray(_get_embedding(c), dtype=np.float32) for c in chunks])
+        return {fid for fid, f in facts
+                if float((C @ np.asarray(_get_embedding(f["text"]), dtype=np.float32)).max()) >= USE_REPLY_SIM}
+    except Exception as e:  # noqa: BLE001 — no embedder: the word match still counts
+        log.debug("reply use skipped: %s", e)
+        return set()
+
+
 async def _tool_confirm(arguments: dict, ctx: str, g) -> list[TextContent]:
     keywords = [str(k) for k in arguments.get("keywords", [])]
     boost    = _clamp_int(arguments.get("boost", 2), default=2, lo=0, hi=5)
@@ -2841,9 +2862,17 @@ async def _tool_confirm(arguments: dict, ctx: str, g) -> list[TextContent]:
     # GM's Stop hook with the used ones: one write per turn, off the recall's path.
     shown_ok = [f for f in (arguments.get("shown") or [])
                 if (gr := _fact_graph(f, g)) and gr.note_shown(str(f).lstrip("#"))]
-    if confirmed or facts_ok or shown_ok:
+    # 2026-12-07: a use seen in the reply itself, counted apart (`used_reply`):
+    # the hook's word match, or the reply saying what the fact says (multilingual
+    # embedding: English facts, Italian replies). 120 judged turns, weighted to the
+    # population: words alone 0.53 precision, 0.11 of real uses; adding cos >=
+    # USE_REPLY_SIM 0.73 and 0.33 (work/worker/validate_use.py).
+    used_r = _used_in_reply(arguments.get("reply") or "", [str(f).lstrip("#") for f in arguments.get("shown") or []], g)
+    used_r |= {str(f).lstrip("#") for f in arguments.get("facts") or []}
+    reply_ok = [f for f in used_r if (gr := _fact_graph(f, g)) and gr.note_used_reply(f)]
+    if confirmed or facts_ok or shown_ok or reply_ok:
         _g.save(ctx or None)
-        touched = {id(gr) for f in facts_ok + shown_ok if (gr := _fact_graph(f, g)) is not None and gr is not g}
+        touched = {id(gr) for f in facts_ok + shown_ok + reply_ok if (gr := _fact_graph(f, g)) is not None and gr is not g}
         # Every context it touched: the user's, the inbox's others, and a fact
         # the recall brought from another project.
         for c in (_g._contexts_on_disk() if touched else ()):

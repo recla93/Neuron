@@ -259,3 +259,26 @@ def test_a_gist_cut_at_the_limit_ends_at_a_whole_word():
     short = fact_shown({"kind": "fact", "gist": "a short gist", "text": "full"})
     assert short == "a short gist +"
     assert fact_shown({"kind": "procedure", "gist": cut, "text": "full"}) == "full"
+
+
+def test_a_reply_that_says_a_fact_again_counts_a_use_apart_from_confirmed(words, tmp_path, monkeypatch):
+    """2026-12-07: the reply's lines are matched to the shown facts by meaning
+    (`used_reply`), apart from `confirmed`, which also inherits and counts
+    citations. A shown fact the reply never touches gets nothing."""
+    import asyncio
+    from neuron.registry import GraphRegistry
+    monkeypatch.setattr(S, "_g", GraphRegistry(graphs_dir=str(tmp_path)))
+    monkeypatch.setattr(S, "TURSO_ENGINE", False)
+    call = lambda tool, args: asyncio.run(S.call_tool(tool, args))[0].text  # noqa: E731
+    call("store_turn", {"facts": [
+        {"kind": "fix", "text": "stop both worker processes before pip install", "concepts": ["worker process"]},
+        {"kind": "decision", "text": "carbonara needs guanciale and pecorino", "concepts": ["recipe"]}]})
+    g = S._g.get()
+    fix, other = (next(f for f in g.facts.values() if f["kind"] == k) for k in ("fix", "decision"))
+    call("confirm", {"facts": [], "shown": [fix["id"], other["id"]],
+                     "reply": "First I will stop both worker processes before pip install.\nThen the tests."})
+    assert (fix["used_reply"], other["used_reply"], fix["confirmed"]) == (1, 0, 0)
+    call("confirm", {"facts": [other["id"]], "shown": [other["id"]], "reply": ""})
+    assert other["used_reply"] == 1, "the hook's word match counts as a reply use too"
+    again = GraphRegistry(graphs_dir=str(tmp_path)).get()
+    assert (again.facts[fix["id"]]["used_reply"], again.facts[other["id"]]["used_reply"]) == (1, 1)
