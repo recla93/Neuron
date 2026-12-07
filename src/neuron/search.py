@@ -428,13 +428,16 @@ def deja_vu(query: str, graphs, floor: float, exclude: "set | None" = None, embe
     or None below ``floor``. Its own channel, not a term of the fact score: the
     situation appended to the fact text was at par on 200 judged messages, the
     message matched against the situation alone gave 0.54 precision at 0.55 and
-    25 useful facts the fact recall missed (work/worker/dejavu.py, 2026-12-07)."""
+    25 useful facts the fact recall missed (work/worker/dejavu.py, 2026-12-07).
+    The best is taken over ALL active facts, then dropped if ``exclude`` holds it:
+    excluding first let a weak runner-up fire once the right fact was already
+    shown (live, 2026-12-07), and the offline measure never fired runner-ups."""
     exclude = exclude or set()
     best = None
     q = None
     for g in graphs:
         cands = [f for f in getattr(g, "facts", {}).values()
-                 if f["status"] == "active" and f.get("situation") and f["id"] not in exclude]
+                 if f["status"] == "active" and f.get("situation")]
         if not cands:
             continue
         import numpy as np
@@ -451,7 +454,7 @@ def deja_vu(query: str, graphs, floor: float, exclude: "set | None" = None, embe
         k = int(sims.argmax())
         if sims[k] >= floor and (best is None or sims[k] > best[1]):
             best = (pairs[k][0], float(sims[k]))
-    return best
+    return None if best is None or best[0]["id"] in exclude else best
 
 
 def _ensure_recall_vecs(graph, per: "dict | None" = None) -> int:

@@ -431,3 +431,15 @@ def test_a_function_word_does_not_name_a_concept(tmp_path, monkeypatch):
     assert not _names("desktop shortcut", msg)
     (tmp_path / "_ignored_words.txt").unlink()
     assert _names("desktop shortcut", msg)
+
+
+def test_deja_vu_fires_no_runner_up_when_the_best_fact_is_excluded():
+    from types import SimpleNamespace
+    from neuron import search
+    vec = {"icon gone": [1.0, 0.0], "desktop icon vanished": [0.98, 0.2], "gui graph": [0.8, 0.6]}
+    fact = lambda i, s: {"id": i, "status": "active", "situation": s}
+    g = SimpleNamespace(facts={"a": fact("a", "desktop icon vanished"), "b": fact("b", "gui graph")})
+    emb = lambda t: vec[t]
+    assert search.deja_vu("icon gone", [g], 0.6, embed=emb)[0]["id"] == "a"
+    assert search.deja_vu("icon gone", [g], 0.6, exclude={"a"}, embed=emb) is None, \
+        "the best was already shown: the runner-up must not take its place"
