@@ -663,7 +663,7 @@ def _all_tools() -> list[Tool]:
             description=(
                 "MEMORY LOOP — STEP 2 (after replying). Save what is worth not repeating "
                 "as FACTS: progress, decisions, fixes, details, ideas, and what you "
-                "learned about the user and their habits. facts=[{kind, text, concepts}]: "
+                "learned about the user and their habits. facts=[{kind, text, concepts, situation}]: "
                 "one sentence each, with its why; concepts = 1-5 CONCEPT nouns that index "
                 "it (never verbs or filler), with the user's own word for the subject "
                 "when it differs. A fact that updates an older one passes "
@@ -1815,7 +1815,7 @@ async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
     _facts_line = (f"\nfacts: {len(_fact_report)} saved — " + ", ".join(_fact_report)
                    if _fact_report else
                    "\nfacts: 0 saved — this turn left no fact to recall. Pass "
-                   "facts=[{kind, text, concepts}] for what is worth not repeating.")
+                   "facts=[{kind, text, concepts, situation}] for what is worth not repeating.")
 
     return [TextContent(type="text", text=(
         f"Turn {turn} saved. Nodes: {len(g.nodes)}, Links: {len(g.links)}"
@@ -2739,7 +2739,7 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
     # The 🧠 stimulus (live and pre-staged) was parked on 2026-11-14: without a
     # model to judge relevance it showed off-topic facts (work/design/PARCHEGGIO.md).
     tail = ("\n→ next: fold this context into your reply silently, then call "
-            "store_turn(facts=[{kind, text, concepts}], English only) for what is worth not repeating.")
+            "store_turn(facts=[{kind, text, concepts, situation}], English only) for what is worth not repeating.")
     # No "→ useful? confirm(...)" line since 2026-11-14: confirm is not announced
     # and explicit confirms were 1%; use is counted implicitly (ADR-015 D8).
     out_pt = out_pt + tail

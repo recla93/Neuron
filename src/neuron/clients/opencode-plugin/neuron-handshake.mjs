@@ -88,10 +88,10 @@ function memoryBlock(key, withKnowledge, recallWired) {
       ? "Each substantive turn: your message arrives with its memory context already " +
         "injected (fold it in silently); call pre_turn(topic, keywords) only to look up " +
         "a DIFFERENT subject. AFTER replying, call store_turn(facts=[{kind, text, " +
-        "concepts}], English only) "
+        "concepts, situation}], English only) "
       : "Each substantive turn: call pre_turn(topic, keywords) BEFORE replying " +
         "(fold the returned context in silently), then store_turn(facts=[{kind, text, " +
-        "concepts}], English only) AFTER, ") +
+        "concepts, situation}], English only) AFTER, ") +
     "for what is worth not repeating: progress, decisions, fixes, details, ideas, the user and their habits; not what git or the project files already record (commits, test runs, file contents).\n" +
     "Concepts = 1-5 NOUNS per fact (no verbs/paths); an update passes " +
     "supersedes=<#id>; links typed, never a " +
