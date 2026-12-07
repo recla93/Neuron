@@ -93,6 +93,8 @@ function memoryBlock(key, withKnowledge, recallWired) {
         "(fold the returned context in silently), then store_turn(facts=[{kind, text, " +
         "concepts, situation}], English only) AFTER, ") +
     "for what is worth not repeating: progress, decisions, fixes, details, ideas, the user and their habits; not what git or the project files already record (commits, test runs, file contents).\n" +
+    "situation = the user's question or problem the fact answers, as they would raise it again " +
+    "(not what was done): a later message like it brings the fact back.\n" +
     "Concepts = 1-5 NOUNS per fact (no verbs/paths); an update passes " +
     "supersedes=<#id>; links typed, never a " +
     "self-link; never store " +

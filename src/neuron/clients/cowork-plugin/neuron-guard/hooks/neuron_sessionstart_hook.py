@@ -312,7 +312,9 @@ def _memory_block(p: str, with_knowledge: bool, recall_hook: bool = False) -> st
            if recall_hook else
            f"Each substantive turn: call {p}pre_turn(topic, keywords) BEFORE replying "
            f"(fold the returned context in silently), then {p}store_turn(facts=[{{kind, ") +
-        "text, concepts}], English only) AFTER, for what is worth not repeating: " + WHAT_TO_SAVE + ".\n"
+        "text, concepts, situation}], English only) AFTER, for what is worth not repeating: " + WHAT_TO_SAVE + ".\n"
+        "situation = the user's question or problem the fact answers, as they would raise it again "
+        "(not what was done): a later message like it brings the fact back.\n"
         "Concepts = 1-5 NOUNS per fact (no verbs/paths); an update passes "
         "supersedes=<#id>; links typed, never a "
         f"self-link; never "
