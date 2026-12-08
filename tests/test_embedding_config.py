@@ -153,3 +153,17 @@ def test_dim_mismatch_raises_clear_error(monkeypatch):
         srv._get_embedding("hello")
     msg = str(exc.value)
     assert "7-dim" in msg and "VECTOR_DIM" in msg
+
+
+def test_message_store_is_per_model(monkeypatch, tmp_path):
+    """Two 384-dim models never share the message store (2026-12-08)."""
+    from neuron import search
+    srv = search._S()
+    monkeypatch.setattr(srv, "NS_EMBED_MODEL", "sentence-transformers/paraphrase-multilingual-mpnet-base-v2")
+    assert search._msg_path(str(tmp_path), 768).endswith("msgvecs_768.f16")
+    names = set()
+    for m in ("sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+              "ibm-granite/granite-embedding-97m-multilingual-r2"):
+        monkeypatch.setattr(srv, "NS_EMBED_MODEL", m)
+        names.add(search._msg_path(str(tmp_path), 384))
+    assert len(names) == 2

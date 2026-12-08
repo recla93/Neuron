@@ -444,9 +444,18 @@ MSG_STORE_MIN = 100        # below this the raw floor decides: the crowding need
 _MSG_CACHE: dict = {}      # path -> (file size, float32 array)
 
 
+def _msg_path(folder: str, dim: int) -> str:
+    """One file per model: MiniLM and granite are both 384-dim, and their spaces
+    must not mix (2026-12-08). mpnet keeps the name it had."""
+    from neuron.models import DEFAULT_EMBED_MODEL
+    model = _S().NS_EMBED_MODEL
+    tail = "" if model == DEFAULT_EMBED_MODEL else "_" + re.sub(r"[^\w.-]", "_", model.rsplit("/", 1)[-1])
+    return os.path.join(folder, f"msgvecs_{dim}{tail}.f16")
+
+
 def _msg_store(folder: str, dim: int):
     import numpy as np
-    path = os.path.join(folder, f"msgvecs_{dim}.f16")
+    path = _msg_path(folder, dim)
     size = os.path.getsize(path) if os.path.exists(path) else 0
     hit = _MSG_CACHE.get(path)
     if hit is None or hit[0] != size:            # another worker appended: reload
