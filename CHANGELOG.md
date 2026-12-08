@@ -1,6 +1,15 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **`uv sync` works on this repo.** The `gui` extra named `gray-matter`, which
+  is not on PyPI; uv resolves every extra, so the whole sync failed (Glama's
+  build of this repo stopped there). The extra is gone: `neuron gui` installs
+  Gray Matter itself when it is missing.
+- **Every tool says what it does to the memory.** MCP annotations (title,
+  read-only, destructive, idempotent, local) on all 17 tools, and fuller
+  descriptions for `export`, `list_contexts`, `summary` and `find_candidates`.
+  Annotations are metadata: no prompt tokens. A `glama.json` names the
+  maintainer for the Glama registry.
 - **Neuron leads, Gray Matter orchestrates.** The README presents Neuron as the
   memory for anyone who works with AI, with Gray Matter installed by default as
   the orchestrator and access point (hooks, one connector, control center), and the quickstart clones

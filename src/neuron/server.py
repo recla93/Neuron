@@ -46,6 +46,10 @@ from mcp.server.lowlevel.helper_types import ReadResourceContents
 from mcp.server.models import InitializationOptions
 from mcp.server.stdio import stdio_server
 from mcp.types import Tool, TextContent, Resource
+try:
+    from mcp.types import ToolAnnotations
+except ImportError:          # tests/_mockdeps' light mcp has none: a dict stands in
+    ToolAnnotations = dict
 
 # ---------------------------------------------------------------------------
 # Imports from models (breaks circular import with registry.py)
@@ -645,8 +649,38 @@ async def list_tools() -> list[Tool]:
     return [t for t in tools if t.name not in _ADMIN_TOOLS]
 
 
+# MCP tool annotations (2026-12-08): what each tool does to the memory, for clients
+# and registries (Glama scored the tools without them: "does it write, can it
+# destroy?" had no answer). Metadata only, they cost the model no prompt tokens.
+# Every tool is local: openWorldHint False (Turso Cloud is the user's own store).
+_READ = {"readOnlyHint": True, "openWorldHint": False}
+_WRITE = {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False}
+_DESTROY = {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": False}
+_ANNOTATIONS = {
+    "status": ("Memory status", _READ),
+    "help": ("Neuron commands", _READ),
+    "list_contexts": ("List memory contexts", _READ),
+    "summary": ("Memory summary", _READ),
+    "export": ("Export memory as JSON", _READ),
+    "find_candidates": ("Find similar concepts", _READ),
+    "forgotten": ("Find dormant concepts or facts", _READ),
+    "get_context": ("Recall related concepts", _READ),
+    # pre_turn counts the facts it shows and activates their concepts: it writes.
+    "pre_turn": ("Recall memory before replying", {**_WRITE, "idempotentHint": False}),
+    "store_turn": ("Save facts after replying", {**_WRITE, "idempotentHint": False}),
+    "confirm": ("Mark recalled facts as useful", {**_WRITE, "idempotentHint": False}),
+    "dismiss": ("Weaken misleading associations", {**_WRITE, "idempotentHint": False}),
+    "recall": ("Restore an archived concept", {**_WRITE, "idempotentHint": True}),
+    "switch_context": ("Switch memory context", {**_WRITE, "idempotentHint": True}),
+    # Reversible, but each takes something out of the recall or folds it away.
+    "retire": ("Retire facts (reversible)", {**_DESTROY, "idempotentHint": True}),
+    "merge": ("Merge duplicate concepts", {**_DESTROY, "idempotentHint": True}),
+    "consolidate": ("Consolidate the graph", {**_DESTROY, "idempotentHint": False}),
+}
+
+
 def _all_tools() -> list[Tool]:
-    return [
+    tools = [
         Tool(
             name="status",
             description=(
@@ -914,7 +948,9 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="find_candidates",
-            description="Screening: find existing similar keywords (vector search). Call BEFORE store_turn.",
+            description=("Read-only screening: the existing concepts closest to the given keywords, by vector "
+                         "similarity, each with its score. Use it before saving to reuse a concept "
+                         "instead of creating a near-duplicate; merge then folds duplicates it reveals."),
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -932,7 +968,9 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="summary",
-            description="Textual graph summary: top keywords, recent links, health, forgotten concepts",
+            description=("Read-only text summary of the active context: top concepts by salience, recent "
+                         "links, health and forgotten concepts. Broader than status (counts only); "
+                         "for the facts about a topic use pre_turn."),
             inputSchema={"type": "object", "properties": {}},
         ),
         Tool(
@@ -981,7 +1019,9 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="export",
-            description="Export the complete graph as JSON",
+            description=("Read-only: returns the whole graph of one context (concepts, links, facts) as a "
+                         "JSON document, for backup or inspection. Nothing is changed; large graphs "
+                         "give a large reply."),
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -1034,7 +1074,9 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="list_contexts",
-            description="List all available contexts with metadata.",
+            description=("Read-only: every memory context (one graph per project or topic) with its node, "
+                         "link and turn counts, the active one marked. Use it to pick the name for "
+                         "switch_context."),
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -1100,6 +1142,10 @@ def _all_tools() -> list[Tool]:
             inputSchema={"type": "object", "properties": {}},
         ),
     ]
+    for t in tools:
+        title, hints = _ANNOTATIONS[t.name]
+        t.annotations = ToolAnnotations(title=title, **hints)
+    return tools
 
 
 def _canon_kws(g: "Graph", kws) -> set[str]:

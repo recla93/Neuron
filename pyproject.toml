@@ -41,12 +41,10 @@ dev = [
 cloud = [
     "libsql-client>=0.3.1",
 ]
-# GUI opzionale: il control center è UNO (gray_matter.webgui). Neuron gira
-# standalone senza questo extra; `neuron gui` lo bootstrappa se manca. Il runtime
-# MCP NON dipende da gray-matter (import guardato) — questo è solo per la GUI.
-gui = [
-    "gray-matter>=1.0",
-]
+# No `gui` extra: `neuron gui` installs Gray Matter itself when it is missing
+# (sibling folder, pip index, GitHub, the vendored wheel). An extra naming
+# gray-matter, which is not on PyPI, made `uv sync` unsolvable: uv resolves every
+# extra, and Glama's build of this repo failed on it (2026-12-05).
 
 [project.scripts]
 neuron-mcp = "neuron.server:cli"
