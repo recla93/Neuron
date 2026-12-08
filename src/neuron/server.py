@@ -56,7 +56,7 @@ from neuron.models import (
     Weight, LinkType, Domain, Sentiment, Intent,
     WEIGHT_ORDER, TANGENTIAL_EXPIRY_TURNS,
     SALIENCE_DECAY_THRESHOLD, SALIENCE_DECAY_AMOUNT,
-    CONSOLIDATE_SIM_THRESHOLD,
+    CONSOLIDATE_SIM_THRESHOLD, sim as _sim,
     EPISODE_MAX_CHARS, EPISODES_PER_NODE, FACT_KINDS,
 
     VECTOR_DIM, pack_vector, unpack_vector, register_embed_fn,
@@ -118,7 +118,7 @@ LINK_TYPE_ABBR = {
 RATIONALE_MAX_LEN = 40  # truncate rationale in full format
 
 # Semantic dedup: cosine similarity threshold to treat new keyword as existing
-SEMANTIC_DEDUP_THRESHOLD = 0.90
+SEMANTIC_DEDUP_THRESHOLD = _sim(0.90)
 
 # Relative cuts, tuned 2026-10-24 on the two field reports (fresh install, 4
 # turns). The absolute 0.3 floor of the vector search let `focus` (0.33) into a
@@ -132,13 +132,13 @@ FACT_DELTA = _config.env_float("NEURON_FACT_DELTA", 0.15)   # a fact is kept wit
 # (2026-11-27). Floor 0.40 re-checked 2026-12-06 on 200 real messages judged blind:
 # 0.50 gave precision 0.30 -> 0.34 but bench recall 0.606 -> 0.515, so it stays.
 FACT_RECALL_K    = _config.env_int("NEURON_FACT_RECALL_K", 3)
-FACT_MIN_SCORE   = _config.env_float("NEURON_FACT_MIN_SCORE", 0.40)
+FACT_MIN_SCORE   = _config.env_float("NEURON_FACT_MIN_SCORE", _sim(0.40))
 # Deja vu (2026-12-07): the message against the facts' situations, one fact at
 # most, above this cosine. 200 judged messages (work/worker/dejavu.py): 0.55 ->
 # 57 messages, 0.54 precision, 25 useful facts the fact recall missed; 0.60 ->
 # 31, 0.63. 0.60 chosen live: at 0.55 a weak runner-up surfaced once the best
 # match was already shown. 0 turns it off.
-DEJAVU_MIN = _config.env_float("NEURON_DEJAVU_MIN", 0.60)
+DEJAVU_MIN = _config.env_float("NEURON_DEJAVU_MIN", _sim(0.60))
 # Past user messages kept as vectors (never text) in the graphs folder: with 100 or
 # more, the gate becomes cos - crowding >= DEJAVU_TAU (search.deja_vu). 0 = no store.
 DEJAVU_MSG_STORE = _config.env_int("NEURON_DEJAVU_MSG_STORE", 1) > 0
@@ -172,7 +172,7 @@ PROFILE_USER_FACTS = _config.env_int("NEURON_PROFILE_USER_FACTS", 6)
 # bench/recall.json v1, linked, 0.40: 6 of 20 real messages, 0 of 5 off-topic;
 # on the live graph the link removed both wrong flashes the floor let through.
 FLASH_KINDS = ("idea", "decision", "fix")
-FLASH_MIN_SCORE = _config.env_float("NEURON_FLASH_MIN_SCORE", 0.40)
+FLASH_MIN_SCORE = _config.env_float("NEURON_FLASH_MIN_SCORE", _sim(0.40))
 
 DATA_TAG = "recalled-memory"
 
@@ -2143,7 +2143,7 @@ def _fact_graph(fid: str, g):
 # against every other project's facts, judged blind: at >= 0.60, 19 of 21 were
 # useful (0.55: 29/39, 0.65: 11/11), firing on 7% of the messages; restricted
 # to fix/procedure facts it fired on 1. 0 turns it off.
-CROSS_FACT_SIM = _config.env_float("NEURON_CROSS_FACT_SIM", 0.60)
+CROSS_FACT_SIM = _config.env_float("NEURON_CROSS_FACT_SIM", _sim(0.60))
 
 
 def _closest_project_fact(query: str, g, sim: float, exclude=frozenset()):
@@ -2178,7 +2178,7 @@ def _cross_project_fact(query: str, g, exclude=frozenset()) -> list:
 # real sessions + 15 non-coding questions, from the inbox: at 0.55 a message
 # votes right 48 times in 55, the generic questions never vote, two votes name
 # a project in 13 of 28 graymatter sessions and never a wrong one there.
-CTX_VOTE_SIM = _config.env_float("NEURON_CTX_VOTE_SIM", 0.55)
+CTX_VOTE_SIM = _config.env_float("NEURON_CTX_VOTE_SIM", _sim(0.55))
 
 
 def _contexts_line() -> str:
@@ -2609,7 +2609,7 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
     #
     # Same top_n as _resolve_context, so the call hits the per-turn memo.
     _best_sim = 0.0
-    _min_rel = _config.env_float("NEURON_MIN_RELEVANCE", 0.35)
+    _min_rel = _config.env_float("NEURON_MIN_RELEVANCE", _sim(0.35))
     if search_kws_pt:
         try:
             _norm_kws = sorted({k.strip().lower() for k in search_kws_pt if k.strip()})
@@ -2626,7 +2626,7 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
                 # score 0.53-0.61 on nodes that share their words (sleep, bash).
                 _best_sim = max((sim for _, sim in _search_recall(
                     " ".join(_norm_kws), 1, g_pt)), default=0.0)
-                _min_rel = _config.env_float("NEURON_MIN_RECALL_RELEVANCE", 0.43)
+                _min_rel = _config.env_float("NEURON_MIN_RECALL_RELEVANCE", _sim(0.43))
         except Exception as _e:  # noqa: BLE001 — relevance is an extra, never fatal
             log.debug("relevance score skipped: %s", _e)
     warns_pt: list[str] = []
@@ -2819,7 +2819,7 @@ async def _tool_retire(arguments: dict, ctx: str, g) -> list[TextContent]:
     return [TextContent(type="text", text=json.dumps(out, ensure_ascii=False))]
 
 
-USE_REPLY_SIM = _config.env_float("NEURON_USE_REPLY_SIM", 0.60)
+USE_REPLY_SIM = _config.env_float("NEURON_USE_REPLY_SIM", _sim(0.60))
 USE_REPLY_CHUNKS = 40
 
 

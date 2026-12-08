@@ -98,6 +98,14 @@ fi
 EM_1="sentence-transformers/paraphrase-multilingual-mpnet-base-v2|768|1.0 GB|multilingual (EN+IT) - default, best recall (2x storage per vector); ~1.7 GB RAM (8 GB PC minimum)"
 EM_2="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2|384|220 MB|multilingual (EN+IT) - light, for a weak PC; ~0.65 GB RAM"
 CHOSEN_MODEL=""; CHOSEN_DIM=""; CHOSEN_SIZE=""
+# Below 12 GB of RAM the light model is the default (2026-12-08: mpnet takes
+# +1.8 GB in the process, MiniLM +0.64 GB, for 13% fewer useful facts).
+_ram_gb() {
+    if [ -r /proc/meminfo ]; then awk '/^MemTotal/ {print int($2 / 1048576 + 0.5)}' /proc/meminfo
+    else echo $(( $(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1073741824 )); fi
+}
+RAM_GB=$(_ram_gb 2>/dev/null || echo 0)
+EM_DEF="$EM_1"; [ "${RAM_GB:-0}" -gt 0 ] && [ "${RAM_GB:-0}" -lt 12 ] && EM_DEF="$EM_2"
 select_embed_model() {
     if [ -n "$EMBED_MODEL" ]; then
         for e in "$EM_1" "$EM_2"; do
@@ -107,7 +115,7 @@ select_embed_model() {
         # dim 0 => discovered from the model itself at write time.
         CHOSEN_MODEL="$EMBED_MODEL"; CHOSEN_DIM=0; CHOSEN_SIZE="?"; return
     fi
-    if [ ! -t 0 ] || [ "$FORCE" = "1" ] || [ "$ASSUME_YES" = "1" ]; then _set_chosen "$EM_1"; return; fi
+    if [ ! -t 0 ] || [ "$FORCE" = "1" ] || [ "$ASSUME_YES" = "1" ]; then _set_chosen "$EM_DEF"; return; fi
     echo ""
     echo "  Embedding model (downloaded once, defines the memory's vector space):"
     i=1
@@ -119,11 +127,14 @@ select_embed_model() {
         i=$((i + 1))
     done
     echo ""
+    [ "$EM_DEF" = "$EM_2" ] && echo "  This PC has $RAM_GB GB of RAM: the light model is the default."
     echo "  Changing this later requires re-embedding the whole store."
-    printf "  Choice [1]: "; read -r mc
+    _d=1; [ "$EM_DEF" = "$EM_2" ] && _d=2
+    printf "  Choice [%s]: " "$_d"; read -r mc
     case "$mc" in
+        1) _set_chosen "$EM_1" ;;
         2) _set_chosen "$EM_2" ;;
-        *) _set_chosen "$EM_1" ;;
+        *) _set_chosen "$EM_DEF" ;;
     esac
 }
 _set_chosen() {

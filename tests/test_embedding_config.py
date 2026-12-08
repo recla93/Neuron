@@ -39,6 +39,21 @@ def test_vector_dim_follows_the_model():
         importlib.reload(m)
 
 
+
+def test_thresholds_follow_the_model_scale(monkeypatch):
+    """mpnet-tuned thresholds are carried to the active model's cosine scale
+    (2026-12-08): identity on mpnet, MiniLM a little lower, monotonic, (1, 1) kept."""
+    import neuron.models as m
+    monkeypatch.setattr(m, "EMBED_MODEL", "sentence-transformers/paraphrase-multilingual-mpnet-base-v2")
+    assert m.sim(0.60) == 0.60
+    monkeypatch.setattr(m, "EMBED_MODEL", "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2")
+    assert m.sim(0.60) == 0.58 and m.sim(0.40) == 0.374
+    xs = [k / 100 for k in range(0, 101)]
+    ys = [m.sim(x) for x in xs]
+    assert ys == sorted(ys) and ys[0] == 0.0 and ys[-1] == 1.0
+    monkeypatch.setattr(m, "EMBED_MODEL", "some/unknown-model")
+    assert m.sim(0.43) == 0.43
+
 def test_vector_dim_env_override():
     os.environ["NS_EMBED_DIM"] = "256"
     try:

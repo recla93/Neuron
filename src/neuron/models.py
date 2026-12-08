@@ -155,6 +155,30 @@ _KNOWN_DIMS = {"paraphrase-multilingual-mpnet-base-v2": 768, "paraphrase-multili
 _dim_env = (os.environ.get("NS_EMBED_DIM") or "").strip()
 VECTOR_DIM               = (int(_dim_env) if _dim_env.isdigit() and int(_dim_env) > 0
                             else _KNOWN_DIMS.get(EMBED_MODEL.rsplit("/", 1)[-1], 384))
+# Every similarity threshold in Neuron was tuned on mpnet's cosine scale. Another
+# model spreads its cosines differently, so a threshold is carried to its scale:
+# the value that leaves the same share of text pairs above it (quantile matching,
+# scripts/calibrate_embed.py). Knots (mpnet, model); past the last one the line
+# runs to (1, 1). A model without knots keeps mpnet's values. 2026-12-08: 675k
+# pairs of 1163 real messages and facts; above 0.85 too few pairs for a knot.
+_SIM_KNOTS = {
+    "paraphrase-multilingual-MiniLM-L12-v2": (
+        (0.20, 0.168), (0.25, 0.220), (0.30, 0.271), (0.35, 0.323), (0.40, 0.374), (0.45, 0.426),
+        (0.50, 0.477), (0.55, 0.528), (0.60, 0.580), (0.65, 0.630), (0.70, 0.680), (0.75, 0.726),
+        (0.80, 0.778), (0.85, 0.840)),
+}
+
+
+def sim(t: float) -> float:
+    """An mpnet-scale similarity threshold, carried to the active model's scale."""
+    knots = _SIM_KNOTS.get(EMBED_MODEL.rsplit("/", 1)[-1])
+    if not knots:
+        return t
+    pts = ((0.0, 0.0),) + knots + ((1.0, 1.0),)
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        if t <= x1:
+            return round(y0 + (y1 - y0) * (t - x0) / (x1 - x0), 3)
+    return t
 # Evict lowest-salience nodes beyond this cap. 500 was reached by the real `ai`
 # graph on 2026-11-04: from then on every new concept archived an old one.
 # Range and help text live in config.KNOBS (the control center sets it).
@@ -168,7 +192,7 @@ MAX_NODES                = _knob_value("max_nodes")
 # of 19 merged above 0.95 (the wrong one: recenza ~ review, a false friend), at
 # the price of 3 right ones skipped (user ~ utente, cost ~ costi: short names;
 # co-authored ~ co-authored-by: subset).
-CONSOLIDATE_SIM_THRESHOLD = 0.95
+CONSOLIDATE_SIM_THRESHOLD = sim(0.95)
 _NAME_TOKEN = re.compile(r"[^\W_]+")
 
 

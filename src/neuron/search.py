@@ -31,7 +31,7 @@ from neuron.extraction import DOMAIN_ALIASES, STOP_WORDS, _fold_accents
 
 log = logging.getLogger("neuron.search")
 from neuron.db import SQLITE_MIN_VALID_SIZE
-from neuron.models import pack_vector, unpack_vector
+from neuron.models import pack_vector, unpack_vector, sim as _sim
 
 
 def _S():
@@ -228,7 +228,7 @@ def _search_embeddings(
     query_vec = s._get_embedding(" ".join(query_keywords))
     query_blob = pack_vector(query_vec)
 
-    SIM_THRESHOLD = 0.3
+    SIM_THRESHOLD = _sim(0.3)
     # Hub centering (hub_excess): applied on BOTH tiers, after the raw cosine.
     # Only hubs can lose rank, so fetching top_n + (number of hubs) from SQL
     # keeps the adjusted top_n exact.
@@ -801,7 +801,7 @@ def _search_facts(query: str, graph, k: int, min_score: float,
     return _with_newer(hits, out, vec, exclude) if newer else hits
 
 
-NEWER_MIN_SIM = 0.60   # how close a later fact must be to an earlier one to update it
+NEWER_MIN_SIM = _sim(0.60)   # how close a later fact must be to an earlier one to update it
 
 
 def _with_newer(hits: list, pool: list, vec, exclude=frozenset()) -> list:
@@ -926,7 +926,7 @@ CROSS_ENABLED = os.environ.get(
 # Alta di proposito. Il refine-domain usa 0.3, ma quello sceglie fra domini gia'
 # candidati; qui si pesca a strascico in archivi che non c'entrano, e il codice
 # stesso definisce i drift "the noisiest". Meglio due ponti veri che dieci forse.
-CROSS_SIM = float(os.environ.get("NEURON_CROSS_SIM", "0.55"))
+CROSS_SIM = float(os.environ.get("NEURON_CROSS_SIM") or _sim(0.55))
 CROSS_TOP_N = int(os.environ.get("NEURON_CROSS_TOP_N", "2"))
 # A concept of another context is shown only when the message is closer to it
 # than an empty one is. Short names attract any short text ('ollama' scored 0.70

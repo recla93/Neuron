@@ -10,17 +10,17 @@ mutable/patchable is resolved through the server namespace AT CALL TIME via
 from __future__ import annotations
 
 from neuron.extraction import ExtractionResult
-from neuron.models import Link
+from neuron.models import Link, sim as _sim
 
 # Flash thresholds
 FLASH_MIN_TURN       = 3      # turns before flashes activate
 DORMANT_MIN_SLEEP    = 4      # min sleep threshold for dormant pulse
 DORMANT_MIN_SALIENCE = 2      # min salience for dormant node to flash
-DORMANT_MIN_SIM      = 0.38   # min similarity for dormant pulse candidate
-CROSS_DOMAIN_MIN_SIM = 0.48   # min similarity for cross-domain spark
+DORMANT_MIN_SIM      = _sim(0.38)   # min similarity for dormant pulse candidate
+CROSS_DOMAIN_MIN_SIM = _sim(0.48)   # min similarity for cross-domain spark
 MAX_FLASH_CANDIDATES = 2      # top-N flash candidates shown
 # L3: Memory recall from graveyard
-MEMORY_RECALL_MIN_SIM = 0.40  # min similarity for graveyard reactivation
+MEMORY_RECALL_MIN_SIM = _sim(0.40)  # min similarity for graveyard reactivation
 MEMORY_RECALL_BASE_SALIENCE = 3  # base salience when reactivated
 
 
