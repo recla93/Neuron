@@ -1,10 +1,15 @@
 # Changelog — Neuron
 
 ## Unreleased
-- **Neuron leads, Gray Matter is its glue.** The README presents Neuron as the
+- **Neuron leads, Gray Matter orchestrates.** The README presents Neuron as the
   memory for anyone who works with AI, with Gray Matter installed by default as
-  the glue (hooks, one connector, control center), and the quickstart clones
+  the orchestrator and access point (hooks, one connector, control center), and the quickstart clones
   this repo. The installer's first choice reads "Neuron + Gray Matter".
+- **A project session is not asked to move for a word it shares.** The ctx
+  check's vote for another project now counts only when that project's closest
+  fact beats the session's own. Two graymatter messages naming Gray Matter
+  voted `qwen` (0.861) on its one fact about Gray Matter, while graymatter's
+  own scored 0.871: the session was asked a needless question.
 - **Thresholds follow the embedder.** Every similarity threshold was tuned on
   mpnet's cosine scale. `models.sim()` carries one to the active model's scale
   (quantile matching, `scripts/calibrate_embed.py`), `gap()` carries margins

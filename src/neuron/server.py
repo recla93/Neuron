@@ -2665,6 +2665,16 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
     if arguments.get("ctx_vote") and CTX_VOTE_SIM > 0 and _route_words >= MIN_ROUTE_WORDS:
         try:
             _v = _closest_project_fact(str(topic_pt), g_pt, CTX_VOTE_SIM)
+            # A project session votes away only when the other project beats its
+            # own closest fact: live 2026-12-08 two graymatter messages naming Gray
+            # Matter voted qwen (0.861, 0.858) on qwen's one fact about Gray Matter,
+            # while graymatter's own scored 0.871, 0.874.
+            if _v and ctx_label != INBOX_CONTEXT:
+                _own = _search._search_facts(
+                    str(topic_pt), g_pt, 1, 0.0, 0.0, 1.0,
+                    embed=None if _get_embedding is _search._get_embedding else _get_embedding)
+                if _own and _own[0][1] >= _v[1]:
+                    _v = None
             if _v:
                 warns_pt.append(f"ctx-vote: {_v[2]} {_v[1]:.2f}")
         except Exception as _e:  # noqa: BLE001 — a recall extra, never fatal

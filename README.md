@@ -63,7 +63,7 @@ who uses an MCP client as their assistant.
 
 ### Neuron and Gray Matter
 
-Neuron comes with **[Gray Matter](https://github.com/recla93/gray-matter)**, its glue,
+Neuron comes with **[Gray Matter](https://github.com/recla93/gray-matter)**, its orchestrator and access point,
 installed by default (you can opt out during the install). Gray Matter gives Neuron:
 
 - **hooks**: the memory is recalled before every message and the save is checked after,
@@ -387,13 +387,13 @@ Architecture, the DB layer, per-client config and cloud/bridge internals are doc
 
 ## 🧩 Neuron and its modules
 
-Neuron is the memory. Gray Matter is the glue that connects it, and any module added
+Neuron is the memory. Gray Matter is the orchestrator that connects it, and any module added
 later, to your clients through a **single** connector, so your client registers once.
 
 | Project | What it does |
 |---|---|
 | 🧠 **[Neuron](https://github.com/recla93/Neuron)** ← you are here | Semantic memory — facts, concepts, links. It <b>learns</b>. |
-| ⚡ **[Gray Matter](https://github.com/recla93/gray-matter)** | The glue, installed with Neuron — hooks, one connector, warm workers, control center. |
+| ⚡ **[Gray Matter](https://github.com/recla93/gray-matter)** | The orchestrator and access point, installed with Neuron — hooks, one connector, warm workers, control center. |
 | 📚 **[NeuRAG](https://github.com/recla93/neurag)** | Hierarchical knowledge vault — nodes, chunks, triggers. It <b>keeps</b>. Paused for now. |
 
 <sub>Whoever is installed first owns the session handshake: the gateway

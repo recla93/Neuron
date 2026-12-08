@@ -102,6 +102,19 @@ def test_the_ctx_vote_names_the_project_of_the_closest_fact_from_the_inbox(S, sc
     assert "ctx-vote" not in two, "two words say too little to vote"
 
 
+def test_a_project_session_votes_away_only_when_the_other_project_is_closer(S, scores):
+    """Live 2026-12-08: two graymatter messages naming Gray Matter voted qwen on
+    qwen's one fact about it (0.861) while graymatter's own was closer (0.871)."""
+    proj, arb = _two_projects(S)
+    ask = lambda: asyncio.run(S.call_tool(
+        "pre_turn", {"topic": "come calcoliamo il rischio in arbor", "ctx_vote": True}))[0].text
+    scores[id(arb)] = [(_f("a1"), 0.861, "risk")]
+    scores[id(proj)] = [(_f("own"), 0.871, "risk")]
+    assert "ctx-vote" not in ask()
+    scores[id(proj)] = [(_f("own"), 0.70, "risk")]
+    assert "ctx-vote: arbor 0.86" in ask()
+
+
 def test_move_facts_takes_a_sessions_inbox_facts_to_its_project(S):
     """Ctx check (2026-12-02): Gray Matter moved an inbox session to a project;
     what it already wrote follows it. A copy in the project, the inbox one
