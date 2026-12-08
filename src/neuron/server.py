@@ -56,7 +56,7 @@ from neuron.models import (
     Weight, LinkType, Domain, Sentiment, Intent,
     WEIGHT_ORDER, TANGENTIAL_EXPIRY_TURNS,
     SALIENCE_DECAY_THRESHOLD, SALIENCE_DECAY_AMOUNT,
-    CONSOLIDATE_SIM_THRESHOLD, sim as _sim,
+    CONSOLIDATE_SIM_THRESHOLD, sim as _sim, gap as _gap, tuned as _tuned,
     EPISODE_MAX_CHARS, EPISODES_PER_NODE, FACT_KINDS,
 
     VECTOR_DIM, pack_vector, unpack_vector, register_embed_fn,
@@ -125,39 +125,39 @@ SEMANTIC_DEDUP_THRESHOLD = _sim(0.90)
 # question about where the frontend runs (`frontend` 0.59), and with it every
 # link of the Safari bug. A fact is a sentence, so against the query it
 # separates cleanly: right fact 0.37-0.64, best wrong one <= 0.20.
-VEC_FALLBACK_DELTA = 0.20   # vector-fallback node kept if within this of the best
-FACT_DELTA = _config.env_float("NEURON_FACT_DELTA", 0.15)   # a fact is kept within this of the best
+VEC_FALLBACK_DELTA = _gap(0.20)   # vector-fallback node kept if within this of the best
+FACT_DELTA = _config.env_float("NEURON_FACT_DELTA", _gap(0.15))   # a fact is kept within this of the best
 # ADR-015 D7, tuned on bench/recall.json v1 (see search._search_facts). K was 2
 # from 2026-11-15 (1-3 fewer wrong on v2 and the English sets), 3 again with mpnet
 # (2026-11-27). Floor 0.40 re-checked 2026-12-06 on 200 real messages judged blind:
 # 0.50 gave precision 0.30 -> 0.34 but bench recall 0.606 -> 0.515, so it stays.
 FACT_RECALL_K    = _config.env_int("NEURON_FACT_RECALL_K", 3)
-FACT_MIN_SCORE   = _config.env_float("NEURON_FACT_MIN_SCORE", _sim(0.40))
+FACT_MIN_SCORE   = _config.env_float("NEURON_FACT_MIN_SCORE", _tuned("fact_floor", 0.40))
 # Deja vu (2026-12-07): the message against the facts' situations, one fact at
 # most, above this cosine. 200 judged messages (work/worker/dejavu.py): 0.55 ->
 # 57 messages, 0.54 precision, 25 useful facts the fact recall missed; 0.60 ->
 # 31, 0.63. 0.60 chosen live: at 0.55 a weak runner-up surfaced once the best
 # match was already shown. 0 turns it off.
-DEJAVU_MIN = _config.env_float("NEURON_DEJAVU_MIN", _sim(0.60))
+DEJAVU_MIN = _config.env_float("NEURON_DEJAVU_MIN", _tuned("dejavu", 0.60))
 # Past user messages kept as vectors (never text) in the graphs folder: with 100 or
 # more, the gate becomes cos - crowding >= DEJAVU_TAU (search.deja_vu). 0 = no store.
 DEJAVU_MSG_STORE = _config.env_int("NEURON_DEJAVU_MSG_STORE", 1) > 0
-DEJAVU_TAU = _config.env_float("NEURON_DEJAVU_TAU", -0.056)
-FACT_NAMED_BONUS = _config.env_float("NEURON_FACT_NAMED_BONUS", 0.20)
+DEJAVU_TAU = _config.env_float("NEURON_DEJAVU_TAU", _gap(-0.056))
+FACT_NAMED_BONUS = _config.env_float("NEURON_FACT_NAMED_BONUS", _gap(0.20))
 # Wording shared with the message (search._lexical), 2026-11-16: see _search_facts.
-FACT_LEX_BONUS   = _config.env_float("NEURON_FACT_LEX_BONUS", 0.15)
+FACT_LEX_BONUS   = _config.env_float("NEURON_FACT_LEX_BONUS", _gap(0.15))
 # ADR-021, OFF by default: a bonus for a fact's own use rate, applied only to the
 # sessions Gray Matter puts in the experiment's arm (pre_turn `arm`). Turn it on
 # (start: 0.10) once facts have a few weeks of shown/used counts; the ledger
 # compares the two halves.
-FACT_USE_BONUS   = _config.env_float("NEURON_FACT_USE_BONUS", 0.0)
+FACT_USE_BONUS   = _config.env_float("NEURON_FACT_USE_BONUS", _gap(0.0))
 # ADR-022 D2: a procedure whose task the message names (search._search_facts `proc`).
-FACT_PROC_BONUS  = _config.env_float("NEURON_FACT_PROC_BONUS", 0.25)   # 0.25 with mpnet: same found, noise 0.57 -> 0.43 (2026-11-27)
+FACT_PROC_BONUS  = _config.env_float("NEURON_FACT_PROC_BONUS", _gap(0.25))   # 0.25 with mpnet: same found, noise 0.57 -> 0.43 (2026-11-27)
 # 2026-12-05: taken off a pre_turn fact when neither the message nor the previous
 # exchange (pre_turn `around`) names all the words of any of its concepts. On
 # 200 real messages judged blind, useful/useless 77/370 -> 80/272; held out
 # 56/167 vs 55/222 (search._search_facts `unnamed`). 0 = off.
-FACT_UNNAMED_PENALTY = _config.env_float("NEURON_FACT_UNNAMED_PENALTY", 0.10)
+FACT_UNNAMED_PENALTY = _config.env_float("NEURON_FACT_UNNAMED_PENALTY", _gap(0.10))
 # ADR-015 D7.1: user/habit facts on the first call of a session, newest first.
 # shortcut: a fixed cap drops the oldest past it; 600 dropped 2 of 4 live
 # (one long `user` fact, 2026-11-08), 4 now take ~850. Rank by `confirmed`
@@ -634,7 +634,7 @@ _ADMIN_TOOLS = frozenset({"consolidate", "export", "merge", "summary",
 
 # Mid-band similarity to a topic: above it the node is already what get_context
 # serves, below it is noise. Used by forgotten(near).
-MID_BAND = (0.30, 0.75)
+MID_BAND = (_sim(0.30), _sim(0.75))
 
 
 @app.list_tools()
@@ -2650,7 +2650,7 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
         [str(topic_pt), *(str(k) for k in (extra_kws_pt if isinstance(extra_kws_pt, list) else []))])))
     if _cross and ctx_label != INBOX_CONTEXT and _route_words >= MIN_ROUTE_WORDS \
             and _cross[0][2] > _best_sim + _config.env_float(
-            "NEURON_ROUTE_MARGIN", 0.15):
+            "NEURON_ROUTE_MARGIN", _gap(0.15)):
         _c, _ckw, _csim = _cross[0]
         from neuron.registry import _SCOPE
         if _SCOPE.get():   # a project session stays put: say where, do not offer a switch

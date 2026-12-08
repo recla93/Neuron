@@ -252,7 +252,8 @@ function Ensure-Python {
 # Names/dims/sizes verified against fastembed's list_supported_models().
 $EmbedModels = @(
     @{ name = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"; dim = 768;  size = "1.0 GB"; note = "multilingual (EN+IT) - default, best recall (2x storage per vector); ~1.7 GB RAM (8 GB PC minimum)" },
-    @{ name = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"; dim = 384;  size = "220 MB"; note = "multilingual (EN+IT) - light, for a weak PC; ~0.65 GB RAM" }
+    @{ name = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"; dim = 384;  size = "220 MB"; note = "multilingual (EN+IT) - light, for a weak PC; ~0.65 GB RAM" },
+    @{ name = "ibm-granite/granite-embedding-97m-multilingual-r2"; dim = 384;  size = "370 MB"; note = "multilingual (EN+IT) - balanced: mpnet's recall with less noise at MiniLM's RAM; ~0.65 GB RAM" }
 )
 # Below 12 GB of RAM the light model is the default (2026-12-08: mpnet takes
 # +1.8 GB in the process, MiniLM +0.64 GB, for 13% fewer useful facts).

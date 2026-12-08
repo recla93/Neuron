@@ -31,7 +31,7 @@ from neuron.extraction import DOMAIN_ALIASES, STOP_WORDS, _fold_accents
 
 log = logging.getLogger("neuron.search")
 from neuron.db import SQLITE_MIN_VALID_SIZE
-from neuron.models import pack_vector, unpack_vector, sim as _sim
+from neuron.models import pack_vector, unpack_vector, sim as _sim, gap as _gap
 
 
 def _S():
@@ -45,10 +45,24 @@ def _S():
 # ---------------------------------------------------------------------------
 
 
+def register_custom(text_embedding, name: str) -> None:
+    """Make a model of models.CUSTOM_ONNX loadable by name (once per process)."""
+    from neuron.models import CUSTOM_ONNX, VECTOR_DIM
+    if name not in CUSTOM_ONNX or not hasattr(text_embedding, "add_custom_model"):
+        return
+    from fastembed.common.model_description import ModelSource, PoolingType
+    if any(m.get("model") == name for m in text_embedding.list_supported_models()):
+        return
+    file, pooling = CUSTOM_ONNX[name]
+    text_embedding.add_custom_model(model=name, pooling=getattr(PoolingType, pooling), normalization=True,
+                                    sources=ModelSource(hf=name), dim=VECTOR_DIM, model_file=file)
+
+
 def _get_embedder():
     """Lazy-load the embedding model on first use (avoids slow startup)."""
     s = _S()
     if s._embedder is None:
+        register_custom(s.TextEmbedding, s.NS_EMBED_MODEL)
         # ponytail: see neurag/embedder.py for the measured rationale (~4%
         # lower resident memory, no latency cost) — keep the two in sync.
         s._embedder = s.TextEmbedding(s.NS_EMBED_MODEL, threads=2, enable_cpu_mem_arena=False)
@@ -161,7 +175,7 @@ def _permanent_vector_failure(exc: Exception, path: str | None = None) -> bool:
     return True
 
 
-HUB_MIN_EXCESS = 0.05   # below this the excess is measurement noise, not a hub
+HUB_MIN_EXCESS = _gap(0.05)   # below this the excess is measurement noise, not a hub
 
 
 def hub_excess(g) -> dict[str, float]:
@@ -936,7 +950,7 @@ CROSS_TOP_N = int(os.environ.get("NEURON_CROSS_TOP_N", "2"))
 # reached 1 ack but 49 real. 0 turns it off. A concept the message NAMES passes
 # anyway: the vector cannot tell "come configuro ollama" (0.670 on 'ollama')
 # from "va bene" (0.712), measured live the same day; the words can.
-CROSS_NEUTRAL_MARGIN = float(os.environ.get("NEURON_CROSS_NEUTRAL_MARGIN", "0.15"))
+CROSS_NEUTRAL_MARGIN = float(os.environ.get("NEURON_CROSS_NEUTRAL_MARGIN") or _gap(0.15))
 _NEUTRAL_PHRASES = ("ok va bene procedi", "si grazie", "perfetto continua", "va bene")
 _neutral_vecs: list = []
 

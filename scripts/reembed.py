@@ -89,6 +89,8 @@ def reembed_conn(conn, embed_fn, pack_fn, dim: int, model_name: str, dry_run: bo
 def _build_embed():
     from fastembed import TextEmbedding
     from neuron.models import pack_vector, VECTOR_DIM
+    from neuron.search import register_custom
+    register_custom(TextEmbedding, NS_EMBED_MODEL)
     emb = TextEmbedding(NS_EMBED_MODEL)
 
     def embed_fn(text: str) -> list[float]:

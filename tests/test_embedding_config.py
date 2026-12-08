@@ -54,6 +54,43 @@ def test_thresholds_follow_the_model_scale(monkeypatch):
     monkeypatch.setattr(m, "EMBED_MODEL", "some/unknown-model")
     assert m.sim(0.43) == 0.43
 
+
+def test_granite_profile(monkeypatch):
+    """Granite's compressed scale (2026-12-08): positions through its knots,
+    margins and bonuses through its slope, bench-tuned values win."""
+    import neuron.models as m
+    monkeypatch.setattr(m, "EMBED_MODEL", "ibm-granite/granite-embedding-97m-multilingual-r2")
+    assert m.sim(0.40) == 0.798 and m.gap(0.15) == 0.0375
+    assert m.tuned("fact_floor", 0.40) == 0.82 and m.tuned("dejavu", 0.60) == 0.865
+    assert m.tuned("anything_else", 0.60) == m.sim(0.60) == 0.858
+    monkeypatch.setattr(m, "EMBED_MODEL", "sentence-transformers/paraphrase-multilingual-mpnet-base-v2")
+    assert m.gap(0.15) == 0.15 and m.tuned("fact_floor", 0.40) == 0.40
+
+
+def test_custom_onnx_model_is_registered_once():
+    """A model of CUSTOM_ONNX is added to fastembed before the first load, once."""
+    pytest.importorskip("fastembed.common.model_description")
+    from neuron.search import register_custom
+    calls = []
+
+    class FakeTE:
+        listed = []
+
+        @classmethod
+        def list_supported_models(cls):
+            return cls.listed
+
+        @classmethod
+        def add_custom_model(cls, model, **kw):
+            calls.append((model, kw["model_file"]))
+            cls.listed.append({"model": model})
+
+    name = "ibm-granite/granite-embedding-97m-multilingual-r2"
+    register_custom(FakeTE, name)
+    register_custom(FakeTE, name)
+    register_custom(FakeTE, "sentence-transformers/paraphrase-multilingual-mpnet-base-v2")
+    assert calls == [(name, "onnx/model.onnx")]
+
 def test_vector_dim_env_override():
     os.environ["NS_EMBED_DIM"] = "256"
     try:

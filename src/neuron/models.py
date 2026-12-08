@@ -150,7 +150,13 @@ EMBED_MODEL              = (os.environ.get("NS_EMBED_MODEL") or DEFAULT_EMBED_MO
 # Width of the known models, so choosing one is enough; NS_EMBED_DIM for another
 # (a mismatch raises on the first embedding, see search._get_embedding).
 _KNOWN_DIMS = {"paraphrase-multilingual-mpnet-base-v2": 768, "paraphrase-multilingual-MiniLM-L12-v2": 384,
-               "all-MiniLM-L6-v2": 384, "multilingual-e5-large": 1024}
+               "all-MiniLM-L6-v2": 384, "multilingual-e5-large": 1024,
+               "granite-embedding-97m-multilingual-r2": 384}
+# Models fastembed does not list, loaded from their own ONNX on the Hub (full name ->
+# onnx file, pooling): registered before the first load (search.register_custom).
+# Granite R2 (IBM, Apache 2.0, 2026-12-08): mpnet's useful facts with 15% less noise
+# on the recall bench, at MiniLM's memory (+0.65 GB), 8192-token input.
+CUSTOM_ONNX = {"ibm-granite/granite-embedding-97m-multilingual-r2": ("onnx/model.onnx", "CLS")}
 # ("0", or a non-number, means unset: an installer writes 0 for a custom model.)
 _dim_env = (os.environ.get("NS_EMBED_DIM") or "").strip()
 VECTOR_DIM               = (int(_dim_env) if _dim_env.isdigit() and int(_dim_env) > 0
@@ -166,7 +172,35 @@ _SIM_KNOTS = {
         (0.20, 0.168), (0.25, 0.220), (0.30, 0.271), (0.35, 0.323), (0.40, 0.374), (0.45, 0.426),
         (0.50, 0.477), (0.55, 0.528), (0.60, 0.580), (0.65, 0.630), (0.70, 0.680), (0.75, 0.726),
         (0.80, 0.778), (0.85, 0.840)),
+    "granite-embedding-97m-multilingual-r2": (
+        (0.20, 0.748), (0.25, 0.760), (0.30, 0.773), (0.35, 0.785), (0.40, 0.798), (0.45, 0.812),
+        (0.50, 0.826), (0.55, 0.841), (0.60, 0.858), (0.65, 0.876), (0.70, 0.894), (0.75, 0.911),
+        (0.80, 0.929)),
 }
+# A margin, bonus or penalty is a DIFFERENCE of similarities: it shrinks with the
+# scale's slope, not with its position (granite: 0.15 at mpnet is 0.03-0.05).
+# The fact floor is tuned on the bench, not carried: for granite 0.82 against 0.798
+# carried, slope 0.25 against 0.31 carried (2026-12-08, gsweep.py: mpnet's useful
+# facts, 89 vs 91, with 295 shown instead of 348).
+# Deja vu for granite: 0.865 against 0.858 carried; 22 messages of 189, precision
+# 0.68, 15 useful (mpnet at 0.60: 31, 0.63, 19), work/worker/dejavu.py.
+_SIM_PROFILE = {
+    "granite-embedding-97m-multilingual-r2": {"slope": 0.25, "fact_floor": 0.82, "dejavu": 0.865},
+}
+
+
+def _profile() -> dict:
+    return _SIM_PROFILE.get(EMBED_MODEL.rsplit("/", 1)[-1], {})
+
+
+def gap(d: float) -> float:
+    """An mpnet-scale margin, bonus or penalty, carried to the active model's scale."""
+    return round(d * _profile().get("slope", 1.0), 4)
+
+
+def tuned(key: str, mpnet: float) -> float:
+    """A threshold tuned on the bench for the active model, else mpnet's carried."""
+    return _profile().get(key, sim(mpnet))
 
 
 def sim(t: float) -> float:

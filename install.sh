@@ -97,6 +97,7 @@ fi
 # Keep in sync with $EmbedModels in install.ps1.
 EM_1="sentence-transformers/paraphrase-multilingual-mpnet-base-v2|768|1.0 GB|multilingual (EN+IT) - default, best recall (2x storage per vector); ~1.7 GB RAM (8 GB PC minimum)"
 EM_2="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2|384|220 MB|multilingual (EN+IT) - light, for a weak PC; ~0.65 GB RAM"
+EM_3="ibm-granite/granite-embedding-97m-multilingual-r2|384|370 MB|multilingual (EN+IT) - balanced: mpnet's recall with less noise at MiniLM's RAM; ~0.65 GB RAM"
 CHOSEN_MODEL=""; CHOSEN_DIM=""; CHOSEN_SIZE=""
 # Below 12 GB of RAM the light model is the default (2026-12-08: mpnet takes
 # +1.8 GB in the process, MiniLM +0.64 GB, for 13% fewer useful facts).
@@ -108,7 +109,7 @@ RAM_GB=$(_ram_gb 2>/dev/null || echo 0)
 EM_DEF="$EM_1"; [ "${RAM_GB:-0}" -gt 0 ] && [ "${RAM_GB:-0}" -lt 12 ] && EM_DEF="$EM_2"
 select_embed_model() {
     if [ -n "$EMBED_MODEL" ]; then
-        for e in "$EM_1" "$EM_2"; do
+        for e in "$EM_1" "$EM_2" "$EM_3"; do
             [ "${e%%|*}" = "$EMBED_MODEL" ] && { _set_chosen "$e"; return; }
         done
         # Unknown name is not an error: fastembed supports more than we list.
@@ -119,7 +120,7 @@ select_embed_model() {
     echo ""
     echo "  Embedding model (downloaded once, defines the memory's vector space):"
     i=1
-    for e in "$EM_1" "$EM_2"; do
+    for e in "$EM_1" "$EM_2" "$EM_3"; do
         _rest="${e#*|}"; _dim="${_rest%%|*}"
         _rest="${_rest#*|}"; _size="${_rest%%|*}"; _note="${_rest#*|}"
         echo "    [$i] $_note"
@@ -134,6 +135,7 @@ select_embed_model() {
     case "$mc" in
         1) _set_chosen "$EM_1" ;;
         2) _set_chosen "$EM_2" ;;
+        3) _set_chosen "$EM_3" ;;
         *) _set_chosen "$EM_DEF" ;;
     esac
 }
