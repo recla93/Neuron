@@ -1,6 +1,16 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **Thresholds follow the embedder.** Every similarity threshold was tuned on
+  mpnet's cosine scale. `models.sim()` carries one to the active model's scale
+  (quantile matching, `scripts/calibrate_embed.py`), `gap()` carries margins
+  and bonuses by the scale's slope, `tuned()` takes a value measured on the
+  bench. The installers default to MiniLM-L12 below 12 GB of RAM.
+- **Granite R2, the balanced embedder.** `ibm-granite/granite-embedding-97m-
+  multilingual-r2` (Apache 2.0) loads from its own ONNX. On the recall bench it
+  finds mpnet's useful facts (91 vs 91) showing 312 instead of 348, at MiniLM's
+  memory; "already seen" fires a little less (22 vs 31 of 189 messages, precision
+  0.68 vs 0.63). A third choice in the installers' embedder menu.
 - **"Already seen".** A fact can carry a `situation`: the user's question or
   problem it answers, as they would raise it again. `pre_turn` matches the
   message against the situations alone and shows at most one fact the recall
