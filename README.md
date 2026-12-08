@@ -46,14 +46,33 @@ language models **long-term, associative memory**. Point any MCP client at it (C
 Cursor, OpenCode, VS Code, ChatGPT via a bridge, and more) and across every conversation
 Neuron builds a **concept graph**:
 
-- every meaningful turn stores **keywords** with **384-dim vector embeddings** and typed
-  **semantic links**, organized into topic **contexts** with inheritance from parents;
+- every meaningful turn stores **facts** (a decision, a fix, an idea, how you work) indexed by
+  **concepts** with multilingual **vector embeddings** and typed **semantic links**, organized
+  into topic **contexts**;
 - retrieval is **associative**, not just keyword matching — spreading activation, salience &
   recency ranking, and cross-context "drift" surface the *right* memory even without an exact hit;
-- it runs **local-first** (one `.db` file, no daemon, no network) and can optionally back a
-  **shared team memory** on Turso Cloud where several people write into the same brain at once.
+- when a question comes back, the answer from last time comes back with it (**already seen**);
+- it runs **local-first** (one `.db` file per context, nothing leaves your machine) and can
+  optionally back a **shared team memory** on Turso Cloud where several people write into the
+  same brain at once.
+
+It is for **anyone who works with AI**: developers in every phase of their work, and anyone
+who uses an MCP client as their assistant.
 
 > **In one line:** stop re-explaining context to your AI every session. Neuron remembers.
+
+### Neuron and Gray Matter
+
+Neuron comes with **[Gray Matter](https://github.com/recla93/gray-matter)**, its glue,
+installed by default (you can opt out during the install). Gray Matter gives Neuron:
+
+- **hooks**: the memory is recalled before every message and the save is checked after,
+  without the model having to remember to ask;
+- **one access point**: your clients register a single server, which serves Neuron and any
+  module added later;
+- the **control center**, a local web view of the memory.
+
+Neuron also works alone, as a plain MCP server: see [Option C](#option-c--standalone-mcp-no-gateway).
 
 ---
 
@@ -106,8 +125,14 @@ literally matches.
 
 ### Option A — One-click installer (recommended)
 
-The installer sets up **Gray Matter + Neuron** in a single venv, registers the
-gateway in your MCP clients, and creates a Desktop shortcut to the control center.
+The installer sets up **Neuron + Gray Matter** in a single venv (it fetches Gray Matter
+for you), registers the gateway in your MCP clients, and creates a Desktop shortcut to
+the control center.
+
+```bash
+git clone https://github.com/recla93/Neuron.git
+cd Neuron
+```
 
 | Platform | Action |
 |---|---|
@@ -118,7 +143,9 @@ gateway in your MCP clients, and creates a Desktop shortcut to the control cente
 No Python? The installer bootstraps it (winget on Windows, brew/apt on Linux/macOS).
 Pre-built `pyturso` wheels are bundled — no C/Rust compiler needed.
 
-### Option B — pip (source checkout)
+### Option B — pip (source checkout, to develop Neuron)
+
+Development happens in the umbrella repo, which holds Neuron and its modules:
 
 ```bash
 git clone https://github.com/recla93/GrayMatterEnvironment.git
@@ -153,10 +180,10 @@ neuron doctor                  # verify registrations, fix stale entries
 
 ## 🔌 Mounting in an MCP client
 
-> **🧠 Recommended: the Gray Matter gateway.** Neuron ships alongside
-> [Gray Matter](../gray_matter/), an orchestrator that registers **one** server
-> in your clients and runs Neuron (and NeuRAG) as warm managed workers — plus a
-> combined `gray_matter_pulse`, context cache and cross-store bridges.
+> **🧠 Recommended: the Gray Matter gateway**, installed with Neuron by default.
+> [Gray Matter](https://github.com/recla93/gray-matter) registers **one** server
+> in your clients and runs Neuron (and any other module) as warm managed workers — plus
+> the memory hooks, a context cache and cross-store bridges.
 > One command does everything (register, hooks, plugins, manifest):
 > `gray-matter install`. AI agents: follow [`INSTALL-AI.md`](INSTALL-AI.md).
 > The table below is the **standalone** path.
@@ -358,17 +385,16 @@ Architecture, the DB layer, per-client config and cloud/bridge internals are doc
 
 ---
 
-## 🧩 Part of the Gray Matter suite
+## 🧩 Neuron and its modules
 
-Three MCP servers that work alone and work better together. Install any
-one of them and it can pull in the others; the gateway then serves all
-three through a **single** connector, so your client registers once.
+Neuron is the memory. Gray Matter is the glue that connects it, and any module added
+later, to your clients through a **single** connector, so your client registers once.
 
 | Project | What it does |
 |---|---|
-| 🧠 **[Neuron](https://github.com/recla93/Neuron)** ← you are here | Semantic memory — concepts, links, salience. It <b>learns</b>. |
-| 📚 **[NeuRAG](https://github.com/recla93/neurag)** | Hierarchical knowledge vault — nodes, chunks, triggers. It <b>keeps</b>. |
-| ⚡ **[Gray Matter](https://github.com/recla93/gray-matter)** | MCP gateway — one connector, warm workers, cross-store bridges. |
+| 🧠 **[Neuron](https://github.com/recla93/Neuron)** ← you are here | Semantic memory — facts, concepts, links. It <b>learns</b>. |
+| ⚡ **[Gray Matter](https://github.com/recla93/gray-matter)** | The glue, installed with Neuron — hooks, one connector, warm workers, control center. |
+| 📚 **[NeuRAG](https://github.com/recla93/neurag)** | Hierarchical knowledge vault — nodes, chunks, triggers. It <b>keeps</b>. Paused for now. |
 
 <sub>Whoever is installed first owns the session handshake: the gateway
 when it is present, otherwise the standalone tool — so the model is never

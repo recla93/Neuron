@@ -125,7 +125,7 @@ function Read-NeuronOnlyMode {
 }
 if ($WantGm -and $Ask) {
     Write-Host "`n  Installation mode:"
-    Write-Host "    [F] Full suite — GM + Neuron (recommended; NeuRAG is paused)"
+    Write-Host "    [F] Neuron + Gray Matter (recommended: memory hooks, one connector, control center)"
     Write-Host "    [N] Neuron only — standalone, or with GM fetched for you"
     Write-Host "    [D] Details — what you lose without GM"
     Write-Host ""
@@ -147,7 +147,7 @@ if ($WantGm -and $Ask) {
 
             Write-Host ""
 
-            $ans2 = Read-Answer "  Install Full suite? [Y/n]"
+            $ans2 = Read-Answer "  Install Neuron + Gray Matter? [Y/n]"
 
             if ($ans2 -match '^(n|no)$') {
                 if (Read-NeuronOnlyMode) { $Mode = "gateway" }   # [G]: keep $WantGm, fall through

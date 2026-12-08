@@ -62,7 +62,7 @@ read_neuron_only_mode() {
 if [ "$WANT_GM" = "1" ] && [ -t 0 ] && [ "$FORCE" != "1" ] && [ "$ASSUME_YES" != "1" ]; then
     echo ""
     echo "  Installation mode:"
-    echo "    [F] Full suite — GM + Neuron (recommended; NeuRAG is paused)"
+    echo "    [F] Neuron + Gray Matter (recommended: memory hooks, one connector, control center)"
     echo "    [N] Neuron only — standalone, or with GM fetched for you"
     echo "    [D] Details — what you lose without GM"
     echo ""
@@ -79,7 +79,7 @@ if [ "$WANT_GM" = "1" ] && [ -t 0 ] && [ "$FORCE" != "1" ] && [ "$ASSUME_YES" !=
             echo "    - Unified GUI control center"
             echo "    - Auto-registration in MCP clients"
             echo ""
-            printf "  Install Full suite? [Y/n] "; read -r ans2
+            printf "  Install Neuron + Gray Matter? [Y/n] "; read -r ans2
             case "$ans2" in n|N|no|NO)
                 if read_neuron_only_mode; then MODE="gateway"    # [G]: keep WANT_GM
                 else WANT_GM=0; MODE="standalone"; fi ;;
