@@ -287,3 +287,18 @@ def test_a_reply_that_says_a_fact_again_counts_a_use_apart_from_confirmed(words,
                                    "concepts": ["worker process"], "supersedes": other["id"]}]})
     again = GraphRegistry(graphs_dir=str(tmp_path)).get()
     assert (again.facts[fix["id"]]["used_reply"], again.facts[other["id"]]["used_reply"]) == (1, 1)
+
+
+def test_a_long_reply_is_read_at_its_head_and_its_tail(monkeypatch):
+    """09/12: only the first chunks were embedded; the answer at the end was not."""
+    seen = []
+    monkeypatch.setattr(S, "_get_embedding", lambda t: (seen.append(t), [1.0, 0.0])[1])
+    monkeypatch.setattr(S, "_fact_graph", lambda fid, g: None)
+    reply = "\n".join(f"line number {i:03d} of a very long agentic turn" for i in range(300))
+    S._used_in_reply(reply, [], None)            # no facts: nothing embedded
+    assert seen == []
+    g = type("G", (), {"facts": {"f": {"text": "a fact"}}})()
+    monkeypatch.setattr(S, "_fact_graph", lambda fid, gr: g)
+    S._used_in_reply(reply, ["f"], None)
+    assert "line number 000 of a very long agentic turn" in seen and "line number 299 of a very long agentic turn" in seen
+    assert len(seen) == S.USE_REPLY_CHUNKS + 1   # the chunks, then the fact

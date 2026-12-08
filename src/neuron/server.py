@@ -2876,13 +2876,17 @@ async def _tool_retire(arguments: dict, ctx: str, g) -> list[TextContent]:
 
 
 USE_REPLY_SIM = _config.env_float("NEURON_USE_REPLY_SIM", _sim(0.60))
-USE_REPLY_CHUNKS = 40
+# Half from the head, half from the tail of a longer reply: the answer to the user
+# is at the end (09/12). ~13 ms a chunk with granite: 80 take ~1.1 s of the hook's 4.
+USE_REPLY_CHUNKS = 80
 
 
 def _used_in_reply(reply: str, shown: list, g) -> set:
     """The shown facts the reply says again: the max cosine of the fact's text
     to a reply line or sentence reaches USE_REPLY_SIM. Empty without an embedder."""
-    chunks = [c.strip() for c in re.split(r"\n+|(?<=[.!?])\s+", str(reply)) if len(c.strip()) >= 25][:USE_REPLY_CHUNKS]
+    chunks = [c.strip() for c in re.split(r"\n+|(?<=[.!?])\s+", str(reply)) if len(c.strip()) >= 25]
+    if len(chunks) > USE_REPLY_CHUNKS:
+        chunks = chunks[:USE_REPLY_CHUNKS // 2] + chunks[-(USE_REPLY_CHUNKS // 2):]
     facts = [(fid, gr.facts[fid]) for fid in shown if (gr := _fact_graph(fid, g)) and fid in gr.facts]
     if USE_REPLY_SIM <= 0 or not chunks or not facts:
         return set()

@@ -1,6 +1,9 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **A long reply is read at its head and its tail.** `confirm` embedded the
+  first 40 lines of the reply; it now embeds the first 40 and the last 40, where
+  the answer to the user is (~1.1 s with granite, within the hook's 4 s).
 - **`uv sync` works on this repo.** The `gui` extra named `gray-matter`, which
   is not on PyPI; uv resolves every extra, so the whole sync failed (Glama's
   build of this repo stopped there). The extra is gone: `neuron gui` installs
