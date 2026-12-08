@@ -142,7 +142,7 @@ DEJAVU_MIN = _config.env_float("NEURON_DEJAVU_MIN", _tuned("dejavu", 0.60))
 # Past user messages kept as vectors (never text) in the graphs folder: with 100 or
 # more, the gate becomes cos - crowding >= DEJAVU_TAU (search.deja_vu). 0 = no store.
 DEJAVU_MSG_STORE = _config.env_int("NEURON_DEJAVU_MSG_STORE", 1) > 0
-DEJAVU_TAU = _config.env_float("NEURON_DEJAVU_TAU", _gap(-0.056))
+DEJAVU_TAU = _config.env_float("NEURON_DEJAVU_TAU", -0.056)   # on mpnet's scale: search.deja_vu reads the gate there
 FACT_NAMED_BONUS = _config.env_float("NEURON_FACT_NAMED_BONUS", _gap(0.20))
 # Wording shared with the message (search._lexical), 2026-11-16: see _search_facts.
 FACT_LEX_BONUS   = _config.env_float("NEURON_FACT_LEX_BONUS", _gap(0.15))

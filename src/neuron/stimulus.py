@@ -100,7 +100,7 @@ def _build_context_window(extraction: ExtractionResult, turn: int, graph=None) -
                 sims = s._search_embeddings(extraction.keywords, top_n=8, graph=g)
             except Exception:
                 # Fallback: pick most salient dormant node directly without vector search
-                sims = [(nd.keyword, 0.5) for nd in sorted(dormant, key=lambda n: -n.salience)]
+                sims = [(nd.keyword, _sim(0.5)) for nd in sorted(dormant, key=lambda n: -n.salience)]
             dormant_set = {nd.keyword for nd in dormant}
             for kw, sim in sims:
                 if kw in dormant_set and sim > DORMANT_MIN_SIM:

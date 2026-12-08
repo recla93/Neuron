@@ -205,13 +205,26 @@ def tuned(key: str, mpnet: float) -> float:
 
 def sim(t: float) -> float:
     """An mpnet-scale similarity threshold, carried to the active model's scale."""
+    return _interp(t, False)
+
+
+def unsim(c: float) -> float:
+    """The inverse: a cosine of the active model, read on mpnet's scale. For a
+    formula that mixes positions and differences (the deja vu gate), where no
+    single carried constant can be right."""
+    return _interp(c, True)
+
+
+def _interp(t: float, back: bool) -> float:
     knots = _SIM_KNOTS.get(EMBED_MODEL.rsplit("/", 1)[-1])
     if not knots:
         return t
     pts = ((0.0, 0.0),) + knots + ((1.0, 1.0),)
+    if back:
+        pts = tuple((y, x) for x, y in pts)
     for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
         if t <= x1:
-            return round(y0 + (y1 - y0) * (t - x0) / (x1 - x0), 3)
+            return round(y0 + (y1 - y0) * (t - x0) / (x1 - x0), 3 if not back else 4)
     return t
 # Evict lowest-salience nodes beyond this cap. 500 was reached by the real `ai`
 # graph on 2026-11-04: from then on every new concept archived an old one.

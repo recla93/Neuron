@@ -31,7 +31,7 @@ from neuron.extraction import DOMAIN_ALIASES, STOP_WORDS, _fold_accents
 
 log = logging.getLogger("neuron.search")
 from neuron.db import SQLITE_MIN_VALID_SIZE
-from neuron.models import pack_vector, unpack_vector, sim as _sim, gap as _gap
+from neuron.models import pack_vector, unpack_vector, sim as _sim, gap as _gap, unsim as _unsim
 
 
 def _S():
@@ -47,7 +47,7 @@ def _S():
 
 def register_custom(text_embedding, name: str) -> None:
     """Make a model of models.CUSTOM_ONNX loadable by name (once per process)."""
-    from neuron.models import CUSTOM_ONNX, VECTOR_DIM
+    from neuron.models import CUSTOM_ONNX, VECTOR_DIM, _KNOWN_DIMS
     if name not in CUSTOM_ONNX or not hasattr(text_embedding, "add_custom_model"):
         return
     from fastembed.common.model_description import ModelSource, PoolingType
@@ -55,7 +55,8 @@ def register_custom(text_embedding, name: str) -> None:
         return
     file, pooling = CUSTOM_ONNX[name]
     text_embedding.add_custom_model(model=name, pooling=getattr(PoolingType, pooling), normalization=True,
-                                    sources=ModelSource(hf=name), dim=VECTOR_DIM, model_file=file)
+                                    sources=ModelSource(hf=name), model_file=file,
+                                    dim=_KNOWN_DIMS.get(name.rsplit("/", 1)[-1], VECTOR_DIM))
 
 
 def _get_embedder():
@@ -543,7 +544,11 @@ def deja_vu(query: str, graphs, floor: float, exclude: "set | None" = None, embe
             log.warning("message store skipped: %s", e)
     if past is not None and len(past) >= MSG_STORE_MIN:
         v = V[k].astype(np.float32)
-        fire = best[1] - _crowd(past, v) - dens_w * _crowd(V.astype(np.float32), v, skip_self=True) >= tau
+        # Read on mpnet's scale, where tau and dens_w were tuned: the density term
+        # is a position, so no carried constant fits a compressed scale (granite
+        # fired 0 of 189 that way; on mpnet's scale 21, precision 0.82, 08/12).
+        fire = (_unsim(best[1]) - _unsim(_crowd(past, v))
+                - dens_w * _unsim(_crowd(V.astype(np.float32), v, skip_self=True))) >= tau
     else:
         fire = best[1] >= floor
     return None if not fire or best[0]["id"] in exclude else best

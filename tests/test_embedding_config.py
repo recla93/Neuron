@@ -167,3 +167,15 @@ def test_message_store_is_per_model(monkeypatch, tmp_path):
         monkeypatch.setattr(srv, "NS_EMBED_MODEL", m)
         names.add(search._msg_path(str(tmp_path), 384))
     assert len(names) == 2
+
+
+def test_unsim_inverts_sim(monkeypatch):
+    """The deja vu gate is read back on mpnet's scale (2026-12-08)."""
+    import neuron.models as m
+    for model in ("ibm-granite/granite-embedding-97m-multilingual-r2",
+                  "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"):
+        monkeypatch.setattr(m, "EMBED_MODEL", model)
+        for t in (0.0, 0.2, 0.4, 0.6, 0.85, 1.0):
+            assert abs(m.unsim(m.sim(t)) - t) < 0.002, (model, t)
+    monkeypatch.setattr(m, "EMBED_MODEL", "sentence-transformers/paraphrase-multilingual-mpnet-base-v2")
+    assert m.unsim(0.73) == 0.73

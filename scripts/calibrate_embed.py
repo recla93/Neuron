@@ -16,6 +16,8 @@ texts = json.load(open(sys.argv[1], encoding="utf-8"))
 
 
 def pair_sims(model):
+    from neuron.search import register_custom   # granite and the other CUSTOM_ONNX models
+    register_custom(TextEmbedding, model)
     v = np.array(list(TextEmbedding(model).embed(texts)), dtype=np.float64)
     v /= np.linalg.norm(v, axis=1, keepdims=True)
     return (v @ v.T)[np.triu_indices(len(v), 1)]
