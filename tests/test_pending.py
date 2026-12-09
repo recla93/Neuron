@@ -51,7 +51,10 @@ def test_pending_lives_apart_shows_first_and_closes(S, tmp_path):
          "supersedes": pid}]})
     assert f"closes pending #{pid}" in rep
     assert [f["kind"] for f in S._g.get("graymatter").facts.values()] == ["progress"]
-    assert GraphRegistry(S._g._graphs_dir).get("pending").facts[pid]["status"] == "superseded"
+    fresh = GraphRegistry(S._g._graphs_dir).get("pending")           # read back from disk
+    assert fresh.facts[pid]["status"] == "superseded"
+    closer = next(iter(S._g.get("graymatter").facts))
+    assert fresh.closed_by(pid) == closer                            # who closed it is kept (09/12)
     assert "pending:" not in _start(S)
 
 

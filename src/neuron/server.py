@@ -723,7 +723,7 @@ def _all_tools() -> list[Tool]:
                                 # against a cached older schema) lost the whole call,
                                 # 6 times. _parse_facts stores it as 'fact' with a note.
                                 "kind": {"type": "string",
-                                         "description": "progress | decision | fix | fact | idea | user (who the user is, what they want) | habit (how they work) | procedure (steps of a task, in order, proven by an outcome) | pending (a thing left to do: shown at every session start, in the order stored, until a fact closes it with supersedes=<its id>; concept 'blocker' puts it first). A progress fact on concept 'handoff' is the note sessions open with; a new one passes supersedes=<the current handoff's id>, else it is stored as plain progress"},
+                                         "description": "progress | decision | fix | fact | idea | user (who the user is, what they want) | habit (how they work) | procedure (steps of a task, in order, proven by an outcome) | pending (a thing left to do: shown at every session start, in the order stored, until a fact closes it with supersedes=<its id>; concept 'blocker' puts it first). A progress fact on concept 'handoff' is the note sessions open with: it states where the work stands itself, never 'see file X' for what is left (each open item is its own pending fact); a new one passes supersedes=<the current handoff's id>, else it is stored as plain progress"},
                                 "text": {"type": "string",
                                          "description": f"One sentence with its why, ideally under {EPISODE_MAX_CHARS} chars. "
                                                         "ENGLISH ONLY, whatever the chat language: the memory's pivot language."},
@@ -1719,6 +1719,7 @@ async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
                             + (f" supersedes #{rep['superseded']}" if rep.get("superseded") else ""))
         if _closes:
             if _pg.retire(_closes, rep["id"], mark=False, by=tg):
+                _pg.note_closed_by(_closes, rep["id"])
                 _to_pending = True
                 _fact_report[-1] += f", closes pending #{_closes}"
             else:

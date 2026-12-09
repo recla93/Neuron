@@ -188,7 +188,10 @@ the text is only a mention.
 At the end of a block of work (a goal reached, the user stopping, before a
 long pause), store one `progress` fact with the concept `handoff`: where the
 work stands, what is not ready, what comes next. A new handoff retires the
-previous ones, and the next session opens with it (`last:`).
+previous ones, and the next session opens with it (`last:`). It carries the
+state itself: never send the next session to a file for the open items;
+each one is its own `pending` fact (2026-12-09: a handoff that pointed to a
+local list opened a session on items already closed).
 Concepts are 1-5 nouns that index the fact; they become the turn's keywords.
 Facts are never evicted. An update is a new fact that replaces the old one:
 pass `supersedes="<id>"`, the `#id` that `pre_turn` shows next to each fact.

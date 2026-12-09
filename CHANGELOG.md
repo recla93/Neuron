@@ -1,6 +1,14 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **A closed pending says who closed it.** When a project fact closes a pending
+  (`supersedes=<pending id>`), the pending graph now keeps a `closes` link from
+  that fact, readable with `Graph.closed_by()`. Before, the pending only turned
+  `superseded`: 61 closed pendings could not say which fact closed them.
+- **A handoff holds the state, not a pointer.** The `store_turn` kind text and
+  the playbook say it: a handoff never sends the next session to a file for the
+  open items, each one is its own `pending` fact. A handoff that pointed to a
+  local list opened a session on items already closed.
 - **A long reply is read at its head and its tail.** `confirm` embedded the
   first 40 lines of the reply; it now embeds the first 40 and the last 40, where
   the answer to the user is (~1.1 s with granite, within the hook's 4 s).
