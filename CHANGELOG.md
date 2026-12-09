@@ -1,6 +1,16 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **The session opens on what happened after the handoff.** Beside the current
+  handoff, `last:` now carries every progress or decision newer than it (up to
+  5, newest first). From 08/12 no session wrote a new handoff while work went
+  on, and a model's handoff without `supersedes` is stored as plain progress:
+  the next session opened on 08/12 with one newer step and took closed items
+  as open.
+- **A new pending is always shown.** Past the cap of 8, the list keeps the plan
+  order but always holds the blockers and the 2 newest. Oldest first alone hid
+  every new pending: in a simulated chat the next session never saw the one it
+  had just finished, so it could not close it (now it closes it).
 - **A closed pending says who closed it.** When a project fact closes a pending
   (`supersedes=<pending id>`), the pending graph now keeps a `closes` link from
   that fact, readable with `Graph.closed_by()`. Before, the pending only turned

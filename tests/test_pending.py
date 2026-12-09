@@ -79,5 +79,7 @@ def test_pendings_past_the_cap_are_counted_not_hidden(S, monkeypatch):
         _call(S, "store_turn", {"facts": [{"kind": "pending", "text": f"Task number {i} left open.",
                                            "concepts": ["task"]}]})
     line = _start(S).split("pending: ", 1)[1]
-    assert "Task number 0" in line and "Task number 2" not in line.split(" | +")[0]
+    shown = line.split(" | +")[0]
+    # the oldest by plan order, and the newest (09/12: else a new pending was never seen)
+    assert "Task number 0" in shown and "Task number 2" in shown and "Task number 1" not in shown
     assert "+1 more pending" in line

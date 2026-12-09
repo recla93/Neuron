@@ -305,6 +305,26 @@ def test_a_handoff_concept_without_the_current_id_does_not_retire_it(tmp_path, m
     assert last.startswith("[progress] Handoff A"), last
 
 
+def test_what_happened_after_the_handoff_comes_with_it(tmp_path, monkeypatch):
+    """2026-12-09: no session wrote a handoff after 08/12 while work went on; the
+    next one opened on it with one newer step and took closed items as open. Every
+    progress or decision newer than the handoff comes with it, newest first, capped."""
+    g, call = _setup(tmp_path, monkeypatch, {})
+    hand = g.add_fact("progress", "Handoff: bench done, release next.", ["handoff"], 1)
+    old = g.add_fact("progress", "Older step before the handoff.", ["misc"], 0)
+    g.facts[old["id"]]["created_at"] = "2026-12-07T10:00:00"
+    g.facts[hand["id"]]["created_at"] = "2026-12-08T01:00:00"
+    steps = []
+    for i in range(S.LAST_AFTER_HANDOFF + 1):
+        f = g.add_fact("decision" if i == 2 else "progress", f"Step {i} after the handoff.", ["misc"], 2 + i)
+        g.facts[f["id"]]["created_at"] = f"2026-12-09T0{i}:00:00"
+        steps.append(f)
+    stop = call("pre_turn", {"topic": "dove eravamo?", "profile": True}).split("last: ", 1)[1].split(" | facts:")[0]
+    assert stop.startswith("[progress] Handoff: bench done"), stop
+    assert stop.index("Step 5") < stop.index("Step 4") < stop.index("[decision] Step 2"), stop   # newest first
+    assert "Step 0 after" not in stop and "Older step" not in stop, stop                          # capped, older out
+
+
 def test_a_decision_newer_than_every_progress_opens_the_session(tmp_path, monkeypatch):
     """2026-12-01: "teaser dropped, next APRM" was a decision; progress alone
     opened the next session on the stale music step. Added first, not in place

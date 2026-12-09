@@ -2067,6 +2067,7 @@ def _dormant_facts(g, near: str, threshold: int, top_n: int, exclude: set) -> st
 
 LAST_STOP_N = 2
 LAST_STOP_WINDOW = 12
+LAST_AFTER_HANDOFF = 5      # progress/decisions newer than the handoff, newest first
 HANDOFF = "handoff"          # the concept of the progress fact that states where the work stands
 
 
@@ -2085,6 +2086,17 @@ def _last_stop(g, message: str, exclude=frozenset()) -> list:
     active = sorted((f for f in g.facts.values() if f["status"] == "active" and f["kind"] == "progress"
                      and f["id"] not in exclude), key=lambda f: f["created_at"], reverse=True)
     hand = [f for f in active if HANDOFF in f["concepts"]][:1]
+    if hand:
+        # What happened after it, whoever wrote it (2026-12-09): from 08/12 no session
+        # wrote a new handoff while progress went on, and a model's handoff without
+        # supersedes is plain progress; the next session opened on 08/12 with ONE newer
+        # step beside it and listed as open items already closed.
+        later = sorted((f for f in g.facts.values() if f["status"] == "active"
+                        and f["kind"] in ("progress", "decision") and f["id"] not in exclude
+                        and f is not hand[0] and f["created_at"] > hand[0]["created_at"]),
+                       key=lambda f: f["created_at"], reverse=True)[:LAST_AFTER_HANDOFF]
+        if later:
+            return hand + later
     recent = [f for f in active[:LAST_STOP_WINDOW] if f not in hand]
     words = _search._words(message or "")
     named = [f for f in recent if any(_search._names_whole(c, words) for c in f["concepts"])]
@@ -2134,6 +2146,22 @@ def _open_pending(home: str, exclude=frozenset()) -> list:
            and f["id"] not in exclude and (home == INBOX_CONTEXT or pg._norm(home) in f["concepts"])]
     return sorted(act, key=lambda f: (BLOCKER not in f["concepts"], f.get("created_at") or "",
                                       f["turn"] or 0))
+
+
+PENDING_NEW = 2             # past the cap, slots kept for the newest pendings
+
+
+def _cap_pending(pend: list) -> list:
+    """At most PENDING_MAX, in plan order, the blockers and the PENDING_NEW newest
+    always in. Oldest first alone hid every new pending once 8 were open: in a
+    simulated chat (2026-12-09) the next session never saw the one it had just
+    finished, so it could not close it."""
+    if len(pend) <= PENDING_MAX:
+        return pend
+    newest = sorted(pend, key=lambda f: (f.get("created_at") or "", f["turn"] or 0), reverse=True)[:min(PENDING_NEW, PENDING_MAX // 2)]
+    must = [f for f in pend if f in newest or BLOCKER in f["concepts"]]
+    room = [f for f in pend if f not in must][:max(0, PENDING_MAX - len(must))]
+    return [f for f in pend if f in must or f in room]
 
 
 def _pending_line(f: dict) -> str:
@@ -2557,8 +2585,9 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
     _last = _last_stop(g_pt, _fact_q, _seen_ids) if arguments.get("profile") else []
     _seen_ids |= {f["id"] for f in _last}
     _pend = _open_pending(ctx or _g.active, _seen_ids) if arguments.get("profile") else []
-    _pend_more = max(0, len(_pend) - PENDING_MAX)     # said, never hidden in silence
-    _pend = _pend[:PENDING_MAX]
+    _all_pend = len(_pend)
+    _pend = _cap_pending(_pend)
+    _pend_more = _all_pend - len(_pend)               # said, never hidden in silence
     _seen_ids |= {f["id"] for f in _pend}
     try:
         _hits = _fact_hits(_fact_q, g_pt, FACT_RECALL_K, FACT_MIN_SCORE, FACT_DELTA,
