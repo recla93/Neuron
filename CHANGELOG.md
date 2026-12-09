@@ -1,6 +1,13 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **A pending you work on is in progress.** A progress, decision or fix
+  close to an open pending (cosine 0.90 on granite) puts it `in_progress`: it
+  shows first as `[next]`, the reply says `works on pending #id` and how to
+  close it, and the handoff reply lists what is still in progress. In
+  simulated chats the model finished pendings and never closed them. On 422
+  live facts, a hand-judged sample above the threshold was related to its
+  pending 23 of 23; a wrong take only reorders, closing stays explicit.
 - **The handoff is a form.** `store_turn(handoff="<where the work stands>")`
   stores the handoff and replaces the current one, no id needed. Models never
   passed `supersedes`, so every handoff they wrote was stored as plain progress

@@ -114,3 +114,33 @@ def test_pending_states_order_hide_and_count(S, monkeypatch):
     shown, *_ = S._plan_pending(S._open_pending("graymatter"), today="2999-12-20")
     assert any(f is sched for f in shown)                                  # due: back in the list
     assert "[due 20/12] Rerun" in S._pending_line(sched)
+
+
+def test_a_fact_that_works_on_a_pending_takes_it(S, monkeypatch):
+    """2026-12-09: models finished pendings and never closed them. A project fact
+    close to an open pending puts it in_progress (shown first, as [next]), the
+    reply says how to close it, and the handoff lists what is still in progress."""
+    from neuron.registry import GraphRegistry
+    monkeypatch.setattr(S, "_get_embedding", lambda t: [1.0, 0.0] if "wheel" in t.lower() else [0.0, 1.0])
+    monkeypatch.setattr(S, "PENDING_TOUCH_SIM", 0.9)
+    _call(S, "store_turn", {"facts": [
+        {"kind": "pending", "text": "Rebuild the wheel before the push.", "concepts": ["wheel"]},
+        {"kind": "pending", "text": "Write the install docs.", "concepts": ["docs"],
+         "waits_on": "awaiting_input"}]})
+    pg = S._g.get("pending")
+    pid = next(i for i, f in pg.facts.items() if f["text"].startswith("Rebuild"))
+    out = _call(S, "store_turn", {"facts": [
+        {"kind": "progress", "text": "Wheel rebuild half done, tests next.", "concepts": ["wheel"]}]})
+    assert f"works on pending #{pid} (now in_progress): if it is done, store a fact with supersedes={pid}" in out, out
+    assert "in_progress" in GraphRegistry(S._g._graphs_dir).get("pending").facts[pid]["concepts"]   # on disk
+    _call(S, "store_turn", {"facts": [
+        {"kind": "pending", "text": "Newer unrelated task.", "concepts": ["misc"]}]})
+    assert _start(S).split("pending: ", 1)[1].startswith("[next] Rebuild the wheel")   # taken beats newest
+    out = _call(S, "store_turn", {"facts": [
+        {"kind": "progress", "text": "Wheel built, vendor tests running.", "concepts": ["wheel"]}]})
+    assert f"works on pending #{pid}: if" in out, out                                  # already taken
+    out = _call(S, "store_turn", {"handoff": "wheel nearly done."})
+    assert f"still in_progress: #{pid} Rebuild the wheel" in out and "docs" not in out.split("still")[1], out
+    out = _call(S, "store_turn", {"facts": [
+        {"kind": "progress", "text": "Wheel rebuilt, pushed.", "concepts": ["wheel"], "supersedes": pid}]})
+    assert f"closes pending #{pid}" in out and "works on" not in out, out

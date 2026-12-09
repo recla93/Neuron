@@ -164,6 +164,10 @@ done now), `awaiting_input` (the user's decision or data), `scheduled` with
 counted, not listed). The session start lists blockers, then `[next]` (the
 newest ready one), then the rest, `[awaiting input]` last. To change the state,
 store the pending again with `supersedes=<its id>`.
+A fact you store that works on an open pending puts it `in_progress` by itself
+(the reply says `works on pending #id`): when that work is done, close it with a
+fact that passes `supersedes=<its id>`. The handoff reply lists what is still
+`in_progress`.
 A recalled `[progress · outdated]` is a state that has moved on: trust the newer facts.
 Pass `store_turn(context=...)` with the `ctx=` of the latest recall header
 (`[neuron] ctx=graymatter`): in Claude Desktop one gateway serves every session,

@@ -60,7 +60,7 @@ from neuron.models import (
     Weight, LinkType, Domain, Sentiment, Intent,
     WEIGHT_ORDER, TANGENTIAL_EXPIRY_TURNS,
     SALIENCE_DECAY_THRESHOLD, SALIENCE_DECAY_AMOUNT,
-    CONSOLIDATE_SIM_THRESHOLD, sim as _sim, gap as _gap, tuned as _tuned,
+    CONSOLIDATE_SIM_THRESHOLD, sim as _sim, gap as _gap, tuned as _tuned, _cos,
     EPISODE_MAX_CHARS, EPISODES_PER_NODE, FACT_KINDS,
 
     VECTOR_DIM, pack_vector, unpack_vector, register_embed_fn,
@@ -725,7 +725,8 @@ def _all_tools() -> list[Tool]:
                                 "kind": {"type": "string",
                                          "description": "progress | decision | fix | fact | idea | user (who the user is, what they want) | habit (how they work) | procedure (steps of a task, in order, proven by an outcome) | pending (a thing left to do: shown at every session start until a fact closes it with supersedes=<its id>; concept 'blocker' puts it first; set waits_on/due). Where the work stands goes in store_turn(handoff=...), not in a fact"},
                                 "waits_on": {"type": "string",
-                                             "description": "Pending only: ready (default: can be done now) | awaiting_input "
+                                             "description": "Pending only: ready (default: can be done now) | in_progress (being worked on; "
+                                                            "set by itself when a fact works on it) | awaiting_input "
                                                             "(needs the user's decision or data) | scheduled (not before `due`) | "
                                                             "external (another project's). Change it by storing the pending again "
                                                             "with supersedes=<its id>."},
@@ -1768,6 +1769,14 @@ async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
                 _fact_report[-1] += f", closes pending #{_closes}"
             else:
                 _fact_notes.append(f"pending #{_closes} is not open: nothing closed")
+        if (tg is g and g_kind in ("progress", "decision", "fix") and not _closes
+                and not rep.get("duplicate") and HANDOFF not in g.facts[rep["id"]]["concepts"]
+                and not f.get("form")):
+            for pf, new in _take_pending(_pg, _home, g.facts[rep["id"]]["text"], rep["id"]):
+                _to_pending = _to_pending or new
+                _fact_notes.append(f"#{rep['id']} works on pending #{pf['id']}"
+                                   + (" (now in_progress)" if new else "")
+                                   + f": if it is done, store a fact with supersedes={pf['id']}")
         if "truncated" in rep:
             _fact_lost["truncated"] = rep["truncated"]
         if "supersedes_unknown" in rep:
@@ -1788,6 +1797,13 @@ async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
                 done = [o for o in olds if g.retire(o, rep["id"], mark=False)]
                 if done:
                     _fact_report[-1] += f", retires handoff {' '.join('#' + o for o in done)}"
+                # The checkpoint: what was taken and not closed, said now, while the
+                # model still knows whether it is done.
+                ip = [x for x in _open_pending(_home) if _waits(x) == IN_PROGRESS]
+                if ip:
+                    _fact_notes.append("still in_progress: " + "; ".join(
+                        f"#{x['id']} {x['text'][:80]}" for x in ip)
+                        + ". Close each one done with a fact that passes supersedes=<its id>")
             elif sup and sup["kind"] == "progress" and HANDOFF in sup["concepts"]:
                 done = [rep["superseded"]] + [o for o in olds if g.retire(o, rep["id"], mark=False)]
                 _fact_report[-1] += f", retires handoff {' '.join('#' + o for o in done)}"
@@ -2202,7 +2218,14 @@ def _open_pending(home: str, exclude=frozenset()) -> list:
 PENDING_NEW = 2             # past the cap, slots kept for the newest pendings
 # What a pending waits on (2026-12-09, ticket states): stored as a concept, ready
 # (the default) as none. scheduled carries 'due:YYYY-MM-DD'.
-WAITS_ON = ("ready", "awaiting_input", "scheduled", "external")
+WAITS_ON = ("ready", "in_progress", "awaiting_input", "scheduled", "external")
+IN_PROGRESS = "in_progress"
+# A progress/decision/fix this close to an open pending takes it: in_progress.
+# Live, granite 09/12: 422 project facts against the pendings open before them;
+# a hand-judged sample at >= 0.90 was related to its pending 23 of 23 (0.88-0.90:
+# 6 of 8); the two known closers scored 0.902 and 0.956. 58 of 422 facts fire.
+# A wrong take only reorders and tags: closing stays the model's (supersedes).
+PENDING_TOUCH_SIM = _config.env_float("NEURON_PENDING_TOUCH_SIM", _sim(0.72))
 
 
 def _waits(f: dict) -> str:
@@ -2215,7 +2238,7 @@ def _due(f: dict) -> str:
 
 def _plan_pending(pend: list, today: str = "") -> tuple:
     """The open pendings as the session start shows them: blockers, the next one
-    (the newest ready), what can be done now (ready, scheduled once due) in plan
+    (the newest in_progress, else the newest ready), what can be done now (ready, scheduled once due) in plan
     order, then awaiting_input. Not listed, counted: scheduled before its day and
     external. Returns (shown, n_scheduled, n_external, next)."""
     from datetime import date
@@ -2224,9 +2247,32 @@ def _plan_pending(pend: list, today: str = "") -> tuple:
     ext = [f for f in pend if _waits(f) == "external"]
     now = [f for f in pend if f not in sched and f not in ext]
     ready = [f for f in now if _waits(f) != "awaiting_input" and BLOCKER not in f["concepts"]]
-    nxt = max(ready, key=lambda f: (f.get("created_at") or "", f["turn"] or 0), default=None)
+    nxt = max(ready, key=lambda f: (_waits(f) == IN_PROGRESS, f.get("created_at") or "", f["turn"] or 0),
+              default=None)
     now.sort(key=lambda f: (BLOCKER not in f["concepts"], f is not nxt, _waits(f) == "awaiting_input"))
     return now, len(sched), len(ext), nxt
+
+
+def _take_pending(pg, home: str, text: str, fid: str) -> list:
+    """The open pendings of `home` that fact `fid` (its `text`) works on, by cosine
+    >= PENDING_TOUCH_SIM; each not yet in_progress becomes so. Returns
+    [(pending, newly_taken)]. External pendings are not this project's work."""
+    try:
+        v = _get_embedding(text)
+        cands = [f for f in _open_pending(home) if _waits(f) != "external"]
+        hits = [f for f in cands if _cos(v, _get_embedding(f["text"])) >= PENDING_TOUCH_SIM]
+    except Exception as e:  # noqa: BLE001 - no embedder: nothing taken, the fact is stored
+        log.warning("pending take skipped: %s", e)
+        return []
+    out = []
+    for f in hits:
+        new = _waits(f) != IN_PROGRESS
+        if new:
+            f["concepts"].append(IN_PROGRESS)
+            pg._new_concepts.add((f["id"], IN_PROGRESS))
+            pg._dirty = True
+        out.append((f, new))
+    return out
 
 
 def _cap_pending(pend: list, keep=None) -> list:
@@ -2250,6 +2296,7 @@ def _pending_line(f: dict, nxt=None) -> str:
     when = f.get("created_at") or ""
     due = _due(f)
     tag = ("[blocker] " if BLOCKER in f["concepts"] else "[next] " if f is nxt
+           else "[in progress] " if _waits(f) == IN_PROGRESS
            else "[awaiting input] " if _waits(f) == "awaiting_input"
            else f"[due {due[8:10]}/{due[5:7]}] " if due else "")
     try:   # created_at is local time without a zone (models.add_fact)
