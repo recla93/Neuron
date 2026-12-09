@@ -1772,8 +1772,17 @@ async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
         if (tg is g and g_kind in ("progress", "decision", "fix") and not _closes
                 and not rep.get("duplicate") and HANDOFF not in g.facts[rep["id"]]["concepts"]
                 and not f.get("form")):
-            for pf, new in _take_pending(_pg, _home, g.facts[rep["id"]]["text"], rep["id"]):
+            _ftext = g.facts[rep["id"]]["text"]
+            for pf, new, cos in _take_pending(_pg, _home, _ftext, rep["id"]):
                 _to_pending = _to_pending or new
+                if cos >= PENDING_CLOSE_SIM and _says_done(_ftext) and _pg.retire(
+                        pf["id"], rep["id"], mark=False, by=g):
+                    _pg.note_closed_by(pf["id"], rep["id"], "auto_closes")
+                    _to_pending = True
+                    _fact_report[-1] += f", closes pending #{pf['id']} (automatically)"
+                    _fact_notes.append(f"pending #{pf['id']} closed automatically: if it is not done, "
+                                       "store it again as a pending")
+                    continue
                 _fact_notes.append(f"#{rep['id']} works on pending #{pf['id']}"
                                    + (" (now in_progress)" if new else "")
                                    + f": if it is done, store a fact with supersedes={pf['id']}")
@@ -2226,6 +2235,24 @@ IN_PROGRESS = "in_progress"
 # 6 of 8); the two known closers scored 0.902 and 0.956. 58 of 422 facts fire.
 # A wrong take only reorders and tags: closing stays the model's (supersedes).
 PENDING_TOUCH_SIM = _config.env_float("NEURON_PENDING_TOUCH_SIM", _sim(0.72))
+# ...and closes it when the fact is closer still AND says the work is finished.
+# Facts are English (the pivot language), so a word list holds. On the 26 live
+# pairs at granite >= 0.92 judged by hand (09/12): 21 would close, 20 rightly; the
+# wrong one said "approved push and release... pushed" before the tags. Shown at
+# the next session starts until a new handoff, so a wrong one is seen and reopened.
+# ponytail: a word list, a judge model if the facts' phrasing drifts from it.
+PENDING_CLOSE_SIM = _config.env_float("NEURON_PENDING_CLOSE_SIM", _sim(0.775))
+_DONE = re.compile(r"\b(done|closed|fixed|passed|released|implemented|retired|copied|rebuilt|"
+                   r"installed|decided|merged|committed|resolved|completed|finished|shipped|"
+                   r"works again|no longer)\b", re.I)
+_NOT_YET = re.compile(r"\b(not|n't|never|yet|until|before|once|when|if|half|partly|partially|almost|nearly)\W+(\w+\W+)?$", re.I)
+
+
+def _says_done(text: str) -> bool:
+    """A completion word not negated, deferred or partial just before it ('not yet
+    fixed', 'once merged', 'half done')."""
+    return any(not _NOT_YET.search(text[max(0, m.start() - 20):m.start()])
+               for m in _DONE.finditer(text))
 
 
 def _waits(f: dict) -> str:
@@ -2256,23 +2283,35 @@ def _plan_pending(pend: list, today: str = "") -> tuple:
 def _take_pending(pg, home: str, text: str, fid: str) -> list:
     """The open pendings of `home` that fact `fid` (its `text`) works on, by cosine
     >= PENDING_TOUCH_SIM; each not yet in_progress becomes so. Returns
-    [(pending, newly_taken)]. External pendings are not this project's work."""
+    [(pending, newly_taken, cosine)]. External pendings are not this project's work."""
     try:
         v = _get_embedding(text)
         cands = [f for f in _open_pending(home) if _waits(f) != "external"]
-        hits = [f for f in cands if _cos(v, _get_embedding(f["text"])) >= PENDING_TOUCH_SIM]
+        hits = [(f, c) for f in cands if (c := _cos(v, _get_embedding(f["text"]))) >= PENDING_TOUCH_SIM]
     except Exception as e:  # noqa: BLE001 - no embedder: nothing taken, the fact is stored
         log.warning("pending take skipped: %s", e)
         return []
     out = []
-    for f in hits:
+    for f, c in hits:
         new = _waits(f) != IN_PROGRESS
         if new:
             f["concepts"].append(IN_PROGRESS)
             pg._new_concepts.add((f["id"], IN_PROGRESS))
             pg._dirty = True
-        out.append((f, new))
+        out.append((f, new, c))
     return out
+
+
+def _auto_closed(g, home: str) -> list:
+    """The pendings of `home` closed automatically by a fact of `g` newer than its
+    current handoff: (pending, closer id), shown at session start until the next
+    handoff, so a wrong closure is seen."""
+    pg = _g.get(PENDING_CONTEXT)
+    hand = max((f["created_at"] for f in g.facts.values() if f["status"] == "active"
+                and f["kind"] == "progress" and HANDOFF in f["concepts"]), default="")
+    return [(pg.facts[d], s) for s, d, k in sorted(pg.fact_links) if k == "auto_closes"
+            and d in pg.facts and s in g.facts and g.facts[s]["created_at"] > hand
+            and (home == INBOX_CONTEXT or pg._norm(home) in pg.facts[d]["concepts"])]
 
 
 def _cap_pending(pend: list, keep=None) -> list:
@@ -2714,6 +2753,7 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
     _last = _last_stop(g_pt, _fact_q, _seen_ids) if arguments.get("profile") else []
     _seen_ids |= {f["id"] for f in _last}
     _pend = _open_pending(ctx or _g.active, _seen_ids) if arguments.get("profile") else []
+    _auto = _auto_closed(g_pt, ctx or _g.active) if arguments.get("profile") else []
     _pend, _n_sched, _n_ext, _nxt = _plan_pending(_pend)
     _all_pend = len(_pend)
     _pend = _cap_pending(_pend, _nxt)
@@ -2941,17 +2981,20 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
             f"[{f['kind']}] {fact_shown(f)} #{f['id']} ({f['created_at'][8:10]}/{f['created_at'][5:7]})"
             for f in _last) + (
             f" | {ctx_out_pt}" if parts_pt or _profile else "")
-    if _pend:      # first of all: what is left to do (a hook budget cuts the tail)
-        ctx_out_pt = "pending: " + " | ".join(_pending_line(f, _nxt) for f in _pend) + (
-            f" | +{_pend_more} more pending" if _pend_more else "") + (
-            f" | +{_n_sched} scheduled later" if _n_sched else "") + (
-            f" | +{_n_ext} external" if _n_ext else "") + (
+    if _pend or _auto:   # first of all: what is left to do (a hook budget cuts the tail)
+        ctx_out_pt = "pending: " + " | ".join(
+            [_pending_line(f, _nxt) for f in _pend]
+            + ([f"+{_pend_more} more pending"] if _pend_more else [])
+            + ([f"+{_n_sched} scheduled later"] if _n_sched else [])
+            + ([f"+{_n_ext} external"] if _n_ext else [])
+            + [f"closed automatically: {fact_shown(p)} #{p['id']} (by #{s}; if not done, store it again)"
+               for p, s in _auto]) + (
             f" | {ctx_out_pt}" if parts_pt or _last or _profile else "")
     # Once per session, under the header: the names a fact can go to (first, so
     # the hook's budget never cuts it).
     ctx_names = [_contexts_line()] if arguments.get("profile") else []
     out_pt = "\n".join([status_line, *warns_pt, *ctx_names,
-                        _as_data(ctx_out_pt) if parts_pt or _profile or _last or _pend else ctx_out_pt])
+                        _as_data(ctx_out_pt) if parts_pt or _profile or _last or _pend or _auto else ctx_out_pt])
     # Guard-rail: re-teach the loop in-context. Appended AFTER the token budget
     # so the hint is always present and never truncated away (~15 tokens).
     # The 🧠 stimulus (live and pre-staged) was parked on 2026-11-14: without a

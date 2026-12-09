@@ -1,6 +1,12 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **A fact that says a pending is done closes it.** A project fact at granite
+  cosine 0.92 to an open pending, whose text has a completion word (fixed,
+  done, released, merged...) not negated, deferred or partial, closes it. The
+  session starts show `closed automatically` until the next handoff, so a
+  wrong one is seen and stored again. On the 26 live pairs above 0.92, it
+  closes 16, all rightly; the others stay in progress.
 - **A pending you work on is in progress.** A progress, decision or fix
   close to an open pending (cosine 0.90 on granite) puts it `in_progress`: it
   shows first as `[next]`, the reply says `works on pending #id` and how to

@@ -913,12 +913,12 @@ class Graph:
             self._dirty = True
         return ""
 
-    def note_closed_by(self, pending_id: str, closer_id: str) -> None:
+    def note_closed_by(self, pending_id: str, closer_id: str, kind: str = "closes") -> None:
         """Record which fact closed ``pending_id``: the closer lives in its project's
         graph, so it is not one of ``self.facts`` and add_fact_link would refuse it.
         Before 2026-12-09 nothing kept it: 61 closed pendings could not say who
         closed them, and a closure hint could not be measured."""
-        row = (str(closer_id).lstrip("#"), str(pending_id).lstrip("#"), "closes")
+        row = (str(closer_id).lstrip("#"), str(pending_id).lstrip("#"), kind)
         if row not in self.fact_links:
             self.fact_links.add(row)
             self._new_fact_links.add(row)
@@ -927,7 +927,7 @@ class Graph:
     def closed_by(self, pending_id: str) -> str:
         """The id of the fact that closed ``pending_id``, "" when none is known."""
         pid = str(pending_id).lstrip("#")
-        return next((s for s, d, k in self.fact_links if d == pid and k == "closes"), "")
+        return next((s for s, d, k in self.fact_links if d == pid and k in ("closes", "auto_closes")), "")
 
     def linked_to(self, dst: str, kinds, n: int = 3) -> list:
         """(fact, type) of the ACTIVE facts linking to ``dst`` with one of

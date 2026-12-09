@@ -167,7 +167,9 @@ store the pending again with `supersedes=<its id>`.
 A fact you store that works on an open pending puts it `in_progress` by itself
 (the reply says `works on pending #id`): when that work is done, close it with a
 fact that passes `supersedes=<its id>`. The handoff reply lists what is still
-`in_progress`.
+`in_progress`. A fact that says that work is finished (fixed, done,
+released, merged...) closes it by itself; the next session starts show it as
+`closed automatically` until a new handoff: if it is not done, store it again.
 A recalled `[progress · outdated]` is a state that has moved on: trust the newer facts.
 Pass `store_turn(context=...)` with the `ctx=` of the latest recall header
 (`[neuron] ctx=graymatter`): in Claude Desktop one gateway serves every session,

@@ -144,3 +144,29 @@ def test_a_fact_that_works_on_a_pending_takes_it(S, monkeypatch):
     out = _call(S, "store_turn", {"facts": [
         {"kind": "progress", "text": "Wheel rebuilt, pushed.", "concepts": ["wheel"], "supersedes": pid}]})
     assert f"closes pending #{pid}" in out and "works on" not in out, out
+
+
+def test_a_fact_that_says_a_pending_is_done_closes_it(S, monkeypatch):
+    """2026-12-09: a project fact this close to a pending that says the work is
+    finished closes it (on 26 live pairs: 16 closed, all rightly); it is shown at
+    the session starts until the next handoff. Partial or negated: only taken."""
+    from neuron.registry import GraphRegistry
+    monkeypatch.setattr(S, "_get_embedding", lambda t: [1.0, 0.0] if "wheel" in t.lower() else [0.0, 1.0])
+    monkeypatch.setattr(S, "PENDING_TOUCH_SIM", 0.9)
+    monkeypatch.setattr(S, "PENDING_CLOSE_SIM", 0.95)
+    _call(S, "store_turn", {"facts": [
+        {"kind": "pending", "text": "Rebuild the wheel before the push.", "concepts": ["wheel"]}]})
+    pid = next(iter(S._g.get("pending").facts))
+    for half in ("Wheel rebuild half done.", "Wheel not fixed yet, build fails.", "Push the wheel once merged."):
+        out = _call(S, "store_turn", {"facts": [{"kind": "progress", "text": half, "concepts": ["wheel"]}]})
+        assert "closed automatically" not in out and f"works on pending #{pid}" in out, (half, out)
+    out = _call(S, "store_turn", {"facts": [
+        {"kind": "progress", "text": "Wheel rebuilt and vendor tests passed.", "concepts": ["wheel"]}]})
+    closer = next(i for i, f in S._g.get("graymatter").facts.items() if f["text"].startswith("Wheel rebuilt"))
+    assert f"closes pending #{pid} (automatically)" in out, out
+    fresh = GraphRegistry(S._g._graphs_dir).get("pending")
+    assert fresh.facts[pid]["status"] == "superseded" and fresh.closed_by(pid) == closer
+    line = _start(S).split("pending: ", 1)[1]
+    assert line.startswith(f"closed automatically: Rebuild the wheel before the push. #{pid} (by #{closer}"), line
+    _call(S, "store_turn", {"handoff": "wheel done, push next."})
+    assert "closed automatically" not in _start(S)                    # seen until the next handoff
