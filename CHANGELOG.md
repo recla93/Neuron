@@ -1,6 +1,12 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **A handoff that says it is one replaces the current one.** A progress fact
+  with the `handoff` concept whose text opens with "Handoff" (or "09/12
+  handoff") now retires the current handoff without its id. Models never passed
+  `supersedes`, so every new handoff was stored as plain progress and the chain
+  stood still from 08/12. On the 34 past facts with the concept, the 31 real
+  handoffs name themselves; the 2 that retired the real one by accident do not.
 - **The session opens on what happened after the handoff.** Beside the current
   handoff, `last:` now carries every progress or decision newer than it (up to
   5, newest first). From 08/12 no session wrote a new handoff while work went

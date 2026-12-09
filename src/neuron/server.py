@@ -723,7 +723,7 @@ def _all_tools() -> list[Tool]:
                                 # against a cached older schema) lost the whole call,
                                 # 6 times. _parse_facts stores it as 'fact' with a note.
                                 "kind": {"type": "string",
-                                         "description": "progress | decision | fix | fact | idea | user (who the user is, what they want) | habit (how they work) | procedure (steps of a task, in order, proven by an outcome) | pending (a thing left to do: shown at every session start, in the order stored, until a fact closes it with supersedes=<its id>; concept 'blocker' puts it first). A progress fact on concept 'handoff' is the note sessions open with: it states where the work stands itself, never 'see file X' for what is left (each open item is its own pending fact); a new one passes supersedes=<the current handoff's id>, else it is stored as plain progress"},
+                                         "description": "progress | decision | fix | fact | idea | user (who the user is, what they want) | habit (how they work) | procedure (steps of a task, in order, proven by an outcome) | pending (a thing left to do: shown at every session start, in the order stored, until a fact closes it with supersedes=<its id>; concept 'blocker' puts it first). A progress fact on concept 'handoff', its text opening with 'Handoff', is the note sessions open with: it states where the work stands itself, never 'see file X' for what is left (each open item is its own pending fact); a new one replaces the current one (or passes supersedes=<its id>), else it is stored as plain progress"},
                                 "text": {"type": "string",
                                          "description": f"One sentence with its why, ideally under {EPISODE_MAX_CHARS} chars. "
                                                         "ENGLISH ONLY, whatever the chat language: the memory's pivot language."},
@@ -1740,13 +1740,21 @@ async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
             if sup and sup["kind"] == "progress" and HANDOFF in sup["concepts"]:
                 done = [rep["superseded"]] + [o for o in olds if g.retire(o, rep["id"], mark=False)]
                 _fact_report[-1] += f", retires handoff {' '.join('#' + o for o in done)}"
+            elif olds and _NAMES_HANDOFF.search(g.facts[rep["id"]]["text"]):
+                # A fact that calls itself a handoff in its first words replaces the
+                # current one without its id (2026-12-09): models do not pass it (every
+                # simulated handoff was downgraded) and the chain stood still from 08/12.
+                # On the 34 past facts with the concept, 31 real handoffs name themselves;
+                # the 2 that retired the real one by accident do not.
+                done = [o for o in olds if g.retire(o, rep["id"], mark=False)]
+                _fact_report[-1] += f", retires handoff {' '.join('#' + o for o in done)}"
             elif olds:
                 nf = g.facts[rep["id"]]
                 nf["concepts"].remove(HANDOFF)
                 g._new_concepts.discard((rep["id"], HANDOFF))
                 g.episodes[HANDOFF] = [e for e in g.episodes.get(HANDOFF, []) if e["id"] != rep["id"]]
                 _fact_notes.append(f"#{rep['id']} stored as plain progress, not a handoff: a new handoff "
-                                   f"passes supersedes=<the current one, {' '.join('#' + o for o in olds)}>")
+                                   f"opens its text with 'Handoff' or passes supersedes=<the current one, {' '.join('#' + o for o in olds)}>")
         if f.get("link"):
             why = tg.add_fact_link(rep["id"], f["link"].get("to", ""), str(f["link"].get("type", "")))
             _fact_report[-1] += (f", {f['link'].get('type')} #{str(f['link'].get('to', '')).lstrip('#')}"
@@ -2069,6 +2077,7 @@ LAST_STOP_N = 2
 LAST_STOP_WINDOW = 12
 LAST_AFTER_HANDOFF = 5      # progress/decisions newer than the handoff, newest first
 HANDOFF = "handoff"          # the concept of the progress fact that states where the work stands
+_NAMES_HANDOFF = re.compile(r"^\W*(?:\S+\s+){0,2}handoff\b", re.I)   # "Handoff 09/12:", "28/11 handoff:"
 
 
 def _last_stop(g, message: str, exclude=frozenset()) -> list:

@@ -186,8 +186,8 @@ solution that worked / did not, for a procedure; recall lists it under the
 procedure, failed ones marked, so nobody retries them). A citation of `#id` in
 the text is only a mention.
 At the end of a block of work (a goal reached, the user stopping, before a
-long pause), store one `progress` fact with the concept `handoff`: where the
-work stands, what is not ready, what comes next. A new handoff retires the
+long pause), store one `progress` fact with the concept `handoff`, its text opening with
+"Handoff": where the work stands, what is not ready, what comes next. A new handoff retires the
 previous ones, and the next session opens with it (`last:`). It carries the
 state itself: never send the next session to a file for the open items;
 each one is its own `pending` fact (2026-12-09: a handoff that pointed to a
