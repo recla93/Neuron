@@ -723,7 +723,14 @@ def _all_tools() -> list[Tool]:
                                 # against a cached older schema) lost the whole call,
                                 # 6 times. _parse_facts stores it as 'fact' with a note.
                                 "kind": {"type": "string",
-                                         "description": "progress | decision | fix | fact | idea | user (who the user is, what they want) | habit (how they work) | procedure (steps of a task, in order, proven by an outcome) | pending (a thing left to do: shown at every session start, in the order stored, until a fact closes it with supersedes=<its id>; concept 'blocker' puts it first). A progress fact on concept 'handoff', its text opening with 'Handoff', is the note sessions open with: it states where the work stands itself, never 'see file X' for what is left (each open item is its own pending fact); a new one replaces the current one (or passes supersedes=<its id>), else it is stored as plain progress"},
+                                         "description": "progress | decision | fix | fact | idea | user (who the user is, what they want) | habit (how they work) | procedure (steps of a task, in order, proven by an outcome) | pending (a thing left to do: shown at every session start until a fact closes it with supersedes=<its id>; concept 'blocker' puts it first; set waits_on/due). Where the work stands goes in store_turn(handoff=...), not in a fact"},
+                                "waits_on": {"type": "string",
+                                             "description": "Pending only: ready (default: can be done now) | awaiting_input "
+                                                            "(needs the user's decision or data) | scheduled (not before `due`) | "
+                                                            "external (another project's). Change it by storing the pending again "
+                                                            "with supersedes=<its id>."},
+                                "due": {"type": "string",
+                                        "description": "Pending only: YYYY-MM-DD; hidden until that day (implies scheduled)."},
                                 "text": {"type": "string",
                                          "description": f"One sentence with its why, ideally under {EPISODE_MAX_CHARS} chars. "
                                                         "ENGLISH ONLY, whatever the chat language: the memory's pivot language."},
@@ -768,6 +775,11 @@ def _all_tools() -> list[Tool]:
                             "required": ["text"],
                         },
                     },
+                    "handoff": {"type": "string",
+                                "description": "Optional, at the end of a block of work: where the work stands, 1-3 "
+                                               "sentences, English. It replaces the current handoff, the note every "
+                                               "session opens with. Not what is left: each open item is a pending fact, "
+                                               "and the session start lists them itself."},
                     "topic": {"type": "string", "description": "Optional: topic of the turn (3-5 words); defaults to the first fact"},
                     "context": {"type": "string", "description": "An existing context (a topic like spring, or a project). With the memory hook, pass the ctx= of the latest recall header: one gateway can serve several sessions, and the default is the newest message's project, not always yours. An unknown name goes to the inbox unless new_context is true."},
                     "new_context": {"type": "boolean", "description": "true to create `context` when it does not exist yet"},
@@ -1495,7 +1507,8 @@ def _parse_facts(arguments: dict, notes: list) -> list[dict]:
                     notes.append("procedure: open with the general condition ('When <symptom>: "
                                  "<steps>. If <what you see>: <alternative> (proven/untried)')")
         link = item.get("link") if isinstance(item.get("link"), dict) else None
-        out.append({"kind": kind, "text": text, "concepts": cs[:5],
+        state = _pending_state(item, notes) if kind == "pending" else []
+        out.append({"kind": kind, "text": text, "concepts": cs[:5], "state": state,
                     "supersedes": item.get("supersedes"), "gist": str(item.get("gist") or ""),
                     "situation": str(item.get("situation") or ""), "link": link})
     if len(raw) > MAX_FACTS_PER_TURN:
@@ -1506,9 +1519,40 @@ def _parse_facts(arguments: dict, notes: list) -> list[dict]:
     return out
 
 
+def _pending_state(item: dict, notes: list) -> list:
+    """A pending's waits_on and due, as concepts ('awaiting_input', 'due:2026-12-20');
+    ready is the default and needs none. A bad value is noted, the pending kept."""
+    w = str(item.get("waits_on") or "ready").strip().lower().replace(" ", "_")
+    due = str(item.get("due") or "").strip()[:10]
+    if due and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", due):
+        notes.append(f"due {due!r} ignored: use YYYY-MM-DD")
+        due = ""
+    if w not in WAITS_ON:
+        notes.append(f"waits_on {w!r} unknown → ready (use {'|'.join(WAITS_ON)})")
+        w = "ready"
+    if due:
+        w = "scheduled"
+    elif w == "scheduled":
+        notes.append("waits_on scheduled without due (YYYY-MM-DD) → ready")
+        w = "ready"
+    return ([] if w == "ready" else [w]) + ([f"due:{due}"] if due else [])
+
+
 async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
     _fact_notes: list[str] = []
     _facts_in = _parse_facts(arguments, _fact_notes)
+    # The handoff form (2026-12-09): one field, the state; the server writes the
+    # fact and it replaces the current handoff. Free-text handoffs were downgraded
+    # (no supersedes) or, matched on their words, open to accidents; what is left
+    # is not in it: the session start lists the live pendings.
+    _hand = " ".join(str(arguments.get("handoff") or "").split())
+    if _hand:
+        from datetime import date as _date
+        if not re.match(r"\W*handoff\b", _hand, re.I):
+            _hand = f"Handoff {_date.today():%d/%m}: {_hand}"
+        _facts_in.append({"kind": "progress", "text": _hand, "concepts": [HANDOFF], "state": [],
+                          "supersedes": None, "gist": "", "situation": "Where were we? Where does the work stand?",
+                          "link": None, "form": True})
     # topic and keywords are optional once facts carry concepts (ADR-015 D5):
     # the concepts index the facts, so they are the turn's keywords too.
     keywords = [str(k) for k in (arguments.get("keywords") or [])
@@ -1699,7 +1743,7 @@ async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
         _sup, _closes = f["supersedes"], None
         if f["kind"] == "pending" and tg is not _pg:
             # its project as a concept: the session start of that project shows it
-            tg, cs = _pg, list(dict.fromkeys([_home, *(cs or keywords)]))
+            tg, cs = _pg, list(dict.fromkeys([_home, *(cs or keywords), *f.get("state", [])]))
             _to_pending = True
         elif _sup and tg is not _pg and str(_sup).lstrip("#") in _pg.facts:
             # a fact of the project closes a pending: it stays here, the pending retires there
@@ -1737,16 +1781,15 @@ async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
             olds = [o["id"] for o in g.facts.values() if o["kind"] == "progress" and o["status"] == "active"
                     and HANDOFF in o["concepts"] and o["id"] != rep["id"]]
             sup = g.facts.get(rep.get("superseded") or "")
-            if sup and sup["kind"] == "progress" and HANDOFF in sup["concepts"]:
-                done = [rep["superseded"]] + [o for o in olds if g.retire(o, rep["id"], mark=False)]
-                _fact_report[-1] += f", retires handoff {' '.join('#' + o for o in done)}"
-            elif olds and _NAMES_HANDOFF.search(g.facts[rep["id"]]["text"]):
-                # A fact that calls itself a handoff in its first words replaces the
-                # current one without its id (2026-12-09): models do not pass it (every
-                # simulated handoff was downgraded) and the chain stood still from 08/12.
-                # On the 34 past facts with the concept, 31 real handoffs name themselves;
-                # the 2 that retired the real one by accident do not.
+            if f.get("form"):
+                # store_turn(handoff=...): a handoff by construction (2026-12-09). Models
+                # never passed the id (the chain stood still from 08/12); a match on the
+                # text's first words worked on history (31 of 31) but is a guess.
                 done = [o for o in olds if g.retire(o, rep["id"], mark=False)]
+                if done:
+                    _fact_report[-1] += f", retires handoff {' '.join('#' + o for o in done)}"
+            elif sup and sup["kind"] == "progress" and HANDOFF in sup["concepts"]:
+                done = [rep["superseded"]] + [o for o in olds if g.retire(o, rep["id"], mark=False)]
                 _fact_report[-1] += f", retires handoff {' '.join('#' + o for o in done)}"
             elif olds:
                 nf = g.facts[rep["id"]]
@@ -1754,7 +1797,7 @@ async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
                 g._new_concepts.discard((rep["id"], HANDOFF))
                 g.episodes[HANDOFF] = [e for e in g.episodes.get(HANDOFF, []) if e["id"] != rep["id"]]
                 _fact_notes.append(f"#{rep['id']} stored as plain progress, not a handoff: a new handoff "
-                                   f"opens its text with 'Handoff' or passes supersedes=<the current one, {' '.join('#' + o for o in olds)}>")
+                                   f"goes in store_turn(handoff=<where the work stands>); the current one is {' '.join('#' + o for o in olds)}")
         if f.get("link"):
             why = tg.add_fact_link(rep["id"], f["link"].get("to", ""), str(f["link"].get("type", "")))
             _fact_report[-1] += (f", {f['link'].get('type')} #{str(f['link'].get('to', '')).lstrip('#')}"
@@ -2077,7 +2120,6 @@ LAST_STOP_N = 2
 LAST_STOP_WINDOW = 12
 LAST_AFTER_HANDOFF = 5      # progress/decisions newer than the handoff, newest first
 HANDOFF = "handoff"          # the concept of the progress fact that states where the work stands
-_NAMES_HANDOFF = re.compile(r"^\W*(?:\S+\s+){0,2}handoff\b", re.I)   # "Handoff 09/12:", "28/11 handoff:"
 
 
 def _last_stop(g, message: str, exclude=frozenset()) -> list:
@@ -2158,9 +2200,36 @@ def _open_pending(home: str, exclude=frozenset()) -> list:
 
 
 PENDING_NEW = 2             # past the cap, slots kept for the newest pendings
+# What a pending waits on (2026-12-09, ticket states): stored as a concept, ready
+# (the default) as none. scheduled carries 'due:YYYY-MM-DD'.
+WAITS_ON = ("ready", "awaiting_input", "scheduled", "external")
 
 
-def _cap_pending(pend: list) -> list:
+def _waits(f: dict) -> str:
+    return next((w for w in WAITS_ON[1:] if w in f["concepts"]), "ready")
+
+
+def _due(f: dict) -> str:
+    return next((c[4:] for c in f["concepts"] if c.startswith("due:")), "")
+
+
+def _plan_pending(pend: list, today: str = "") -> tuple:
+    """The open pendings as the session start shows them: blockers, the next one
+    (the newest ready), what can be done now (ready, scheduled once due) in plan
+    order, then awaiting_input. Not listed, counted: scheduled before its day and
+    external. Returns (shown, n_scheduled, n_external, next)."""
+    from datetime import date
+    today = today or date.today().isoformat()
+    sched = [f for f in pend if _waits(f) == "scheduled" and _due(f) > today]
+    ext = [f for f in pend if _waits(f) == "external"]
+    now = [f for f in pend if f not in sched and f not in ext]
+    ready = [f for f in now if _waits(f) != "awaiting_input" and BLOCKER not in f["concepts"]]
+    nxt = max(ready, key=lambda f: (f.get("created_at") or "", f["turn"] or 0), default=None)
+    now.sort(key=lambda f: (BLOCKER not in f["concepts"], f is not nxt, _waits(f) == "awaiting_input"))
+    return now, len(sched), len(ext), nxt
+
+
+def _cap_pending(pend: list, keep=None) -> list:
     """At most PENDING_MAX, in plan order, the blockers and the PENDING_NEW newest
     always in. Oldest first alone hid every new pending once 8 were open: in a
     simulated chat (2026-12-09) the next session never saw the one it had just
@@ -2168,17 +2237,21 @@ def _cap_pending(pend: list) -> list:
     if len(pend) <= PENDING_MAX:
         return pend
     newest = sorted(pend, key=lambda f: (f.get("created_at") or "", f["turn"] or 0), reverse=True)[:min(PENDING_NEW, PENDING_MAX // 2)]
-    must = [f for f in pend if f in newest or BLOCKER in f["concepts"]]
+    must = [f for f in pend if f in newest or BLOCKER in f["concepts"] or f is keep]
     room = [f for f in pend if f not in must][:max(0, PENDING_MAX - len(must))]
     return [f for f in pend if f in must or f in room]
 
 
-def _pending_line(f: dict) -> str:
-    """One pending as the session start shows it: [blocker], text, id, date,
-    and `stale Nd` past PENDING_STALE_DAYS (drift: shown, never hidden)."""
+def _pending_line(f: dict, nxt=None) -> str:
+    """One pending as the session start shows it: [blocker] / [next] /
+    [awaiting input] / [due dd/mm], text, id, date, and `stale Nd` past
+    PENDING_STALE_DAYS (drift: shown, never hidden)."""
     from datetime import datetime
     when = f.get("created_at") or ""
-    tag = "[blocker] " if BLOCKER in f["concepts"] else ""
+    due = _due(f)
+    tag = ("[blocker] " if BLOCKER in f["concepts"] else "[next] " if f is nxt
+           else "[awaiting input] " if _waits(f) == "awaiting_input"
+           else f"[due {due[8:10]}/{due[5:7]}] " if due else "")
     try:   # created_at is local time without a zone (models.add_fact)
         age = (datetime.now() - datetime.fromisoformat(when)).days
     except (ValueError, TypeError):
@@ -2594,8 +2667,9 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
     _last = _last_stop(g_pt, _fact_q, _seen_ids) if arguments.get("profile") else []
     _seen_ids |= {f["id"] for f in _last}
     _pend = _open_pending(ctx or _g.active, _seen_ids) if arguments.get("profile") else []
+    _pend, _n_sched, _n_ext, _nxt = _plan_pending(_pend)
     _all_pend = len(_pend)
-    _pend = _cap_pending(_pend)
+    _pend = _cap_pending(_pend, _nxt)
     _pend_more = _all_pend - len(_pend)               # said, never hidden in silence
     _seen_ids |= {f["id"] for f in _pend}
     try:
@@ -2821,8 +2895,10 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
             for f in _last) + (
             f" | {ctx_out_pt}" if parts_pt or _profile else "")
     if _pend:      # first of all: what is left to do (a hook budget cuts the tail)
-        ctx_out_pt = "pending: " + " | ".join(_pending_line(f) for f in _pend) + (
+        ctx_out_pt = "pending: " + " | ".join(_pending_line(f, _nxt) for f in _pend) + (
             f" | +{_pend_more} more pending" if _pend_more else "") + (
+            f" | +{_n_sched} scheduled later" if _n_sched else "") + (
+            f" | +{_n_ext} external" if _n_ext else "") + (
             f" | {ctx_out_pt}" if parts_pt or _last or _profile else "")
     # Once per session, under the header: the names a fact can go to (first, so
     # the hook's budget never cuts it).

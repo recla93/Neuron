@@ -158,6 +158,12 @@ Kinds: `progress`, `decision`, `fix`, `fact`, `idea`, `user`, `habit`, `procedur
 (the steps of a task, in order, once an outcome proved them: pass `evidence`,
 or it is stored as `fact`), `pending` (something left to do: shown first at the
 project's next session start; close it with a fact that `supersedes` it).
+A pending says what it waits on with `waits_on`: `ready` (the default: it can be
+done now), `awaiting_input` (the user's decision or data), `scheduled` with
+`due: "YYYY-MM-DD"` (hidden until that day), `external` (another project's:
+counted, not listed). The session start lists blockers, then `[next]` (the
+newest ready one), then the rest, `[awaiting input]` last. To change the state,
+store the pending again with `supersedes=<its id>`.
 A recalled `[progress · outdated]` is a state that has moved on: trust the newer facts.
 Pass `store_turn(context=...)` with the `ctx=` of the latest recall header
 (`[neuron] ctx=graymatter`): in Claude Desktop one gateway serves every session,
@@ -186,12 +192,12 @@ solution that worked / did not, for a procedure; recall lists it under the
 procedure, failed ones marked, so nobody retries them). A citation of `#id` in
 the text is only a mention.
 At the end of a block of work (a goal reached, the user stopping, before a
-long pause), store one `progress` fact with the concept `handoff`, its text opening with
-"Handoff": where the work stands, what is not ready, what comes next. A new handoff retires the
-previous ones, and the next session opens with it (`last:`). It carries the
-state itself: never send the next session to a file for the open items;
-each one is its own `pending` fact (2026-12-09: a handoff that pointed to a
-local list opened a session on items already closed).
+long pause), pass `store_turn(handoff="<where the work stands>")`: 1-3 sentences
+of state. It replaces the current handoff, and the next session opens with it
+(`last:`). Not what is left: each open item is its own `pending` fact, and the
+session start lists them itself (2026-12-09: a handoff that pointed to a local
+list opened a session on items already closed; a fact on the `handoff` concept
+is plain progress, models never passed the id that made it one).
 Concepts are 1-5 nouns that index the fact; they become the turn's keywords.
 Facts are never evicted. An update is a new fact that replaces the old one:
 pass `supersedes="<id>"`, the `#id` that `pre_turn` shows next to each fact.

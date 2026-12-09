@@ -305,21 +305,23 @@ def test_a_handoff_concept_without_the_current_id_does_not_retire_it(tmp_path, m
     assert last.startswith("[progress] Handoff A"), last
 
 
-def test_a_fact_that_calls_itself_a_handoff_replaces_it_without_the_id(tmp_path, monkeypatch):
+def test_the_handoff_form_replaces_the_handoff_without_the_id(tmp_path, monkeypatch):
     """2026-12-09: models never pass supersedes for a handoff, so every one was
-    downgraded and the chain stood still from 08/12. A text that opens by naming
-    itself a handoff replaces the current one; one that only mentions it does not."""
+    downgraded and the chain stood still from 08/12. store_turn(handoff=...) is a
+    handoff by construction and replaces the current one; a free-text fact on the
+    concept, even one calling itself a handoff, stays plain progress."""
     g, call = _setup(tmp_path, monkeypatch, {})
     call("store_turn", {"facts": [{"kind": "progress", "text": "Handoff A: bench pending.", "concepts": ["handoff"]}]})
     a = next(i for i, f in g.facts.items() if f["text"].startswith("Handoff A"))
-    call("store_turn", {"facts": [{"kind": "progress", "text": "Session started: the handoff was recalled.",
-                                   "concepts": ["handoff"]}]})
-    assert g.facts[a]["status"] == "active"                       # a mention, not a handoff
-    out = call("store_turn", {"facts": [{"kind": "progress", "text": "09/12 handoff: bench done, merge next.",
+    out = call("store_turn", {"facts": [{"kind": "progress", "text": "09/12 handoff: bench done.",
                                          "concepts": ["handoff"]}]})
-    b = next(i for i, f in g.facts.items() if f["text"].startswith("09/12 handoff"))
+    assert g.facts[a]["status"] == "active" and "handoff=" in out, out    # free text: not a handoff
+    out = call("store_turn", {"handoff": "bench done, merge next."})
+    b = next(i for i, f in g.facts.items() if f["text"].endswith("bench done, merge next."))
     assert g.facts[a]["status"] == "superseded" and f"retires handoff #{a}" in out, out
-    assert S.HANDOFF in g.facts[b]["concepts"]
+    assert g.facts[b]["text"].startswith("Handoff ") and S.HANDOFF in g.facts[b]["concepts"]
+    stop = call("pre_turn", {"topic": "dove eravamo?", "profile": True}).split("last: ", 1)[1]
+    assert stop.startswith("[progress] Handoff "), stop
 
 
 def test_what_happened_after_the_handoff_comes_with_it(tmp_path, monkeypatch):

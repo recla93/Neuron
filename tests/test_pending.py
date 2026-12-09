@@ -36,7 +36,7 @@ def test_pending_lives_apart_shows_first_and_closes(S, tmp_path):
     _call(S, "store_turn", {"facts": [
         {"kind": "habit", "text": "Reply in Italian.", "concepts": ["language"]}]})
     out = _start(S)
-    assert f"pending: Rebuild the GM wheel before pushing. #{pid}" in out
+    assert f"pending: [next] Rebuild the GM wheel before pushing. #{pid}" in out
     assert out.index("pending: ") < out.index("profile: ")       # first: a hook budget cuts the tail
     assert "contexts: " in out and "pending " not in out.split("contexts: ")[1].split(" — ")[0]
 
@@ -83,3 +83,34 @@ def test_pendings_past_the_cap_are_counted_not_hidden(S, monkeypatch):
     # the oldest by plan order, and the newest (09/12: else a new pending was never seen)
     assert "Task number 0" in shown and "Task number 2" in shown and "Task number 1" not in shown
     assert "+1 more pending" in line
+
+
+def test_pending_states_order_hide_and_count(S, monkeypatch):
+    """2026-12-09, ticket states: the newest ready is [next], awaiting_input comes
+    after what can be done now, scheduled hides until its day, external is counted."""
+    _call(S, "store_turn", {"facts": [
+        {"kind": "pending", "text": "Old ready task stays open.", "concepts": ["task"]},
+        {"kind": "pending", "text": "Ask the user about the arm code.", "concepts": ["arm"],
+         "waits_on": "awaiting_input"},
+        {"kind": "pending", "text": "Rerun the classifier around the 20th.", "concepts": ["classifier"],
+         "due": "2999-12-20"}]})
+    _call(S, "store_turn", {"facts": [
+        {"kind": "pending", "text": "Kafka client id for the other project.", "concepts": ["kafka"],
+         "waits_on": "external"},
+        {"kind": "pending", "text": "Newest ready task to do.", "concepts": ["task"]},
+        {"kind": "pending", "text": "Bad state falls back to ready.", "concepts": ["task"],
+         "waits_on": "someday", "due": "soon"}]})
+    pg = S._g.get("pending")
+    sched = next(f for f in pg.facts.values() if f["text"].startswith("Rerun"))
+    assert "scheduled" in sched["concepts"] and "due:2999-12-20" in sched["concepts"]
+    for f in pg.facts.values():                    # one store per second is not ordered
+        f["created_at"] = {"Old": "2026-12-01", "Ask": "2026-12-02", "Bad": "2026-12-03",
+                           "Newest": "2026-12-04"}.get(f["text"].split()[0], "2026-12-01") + "T10:00:00"
+    line = _start(S).split("pending: ", 1)[1].split(chr(10))[0]
+    assert line.startswith("[next] Newest ready task"), line
+    assert line.index("Old ready") < line.index("Bad state") < line.index("[awaiting input] Ask"), line
+    assert "Rerun" not in line and "Kafka" not in line, line
+    assert "+1 scheduled later" in line and "+1 external" in line, line
+    shown, *_ = S._plan_pending(S._open_pending("graymatter"), today="2999-12-20")
+    assert any(f is sched for f in shown)                                  # due: back in the list
+    assert "[due 20/12] Rerun" in S._pending_line(sched)

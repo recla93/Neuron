@@ -1,12 +1,18 @@
 # Changelog — Neuron
 
 ## Unreleased
-- **A handoff that says it is one replaces the current one.** A progress fact
-  with the `handoff` concept whose text opens with "Handoff" (or "09/12
-  handoff") now retires the current handoff without its id. Models never passed
-  `supersedes`, so every new handoff was stored as plain progress and the chain
-  stood still from 08/12. On the 34 past facts with the concept, the 31 real
-  handoffs name themselves; the 2 that retired the real one by accident do not.
+- **The handoff is a form.** `store_turn(handoff="<where the work stands>")`
+  stores the handoff and replaces the current one, no id needed. Models never
+  passed `supersedes`, so every handoff they wrote was stored as plain progress
+  and the chain stood still from 08/12. What is left is not in it: the session
+  start lists the live pendings. A free-text fact on the `handoff` concept is
+  plain progress unless it passes `supersedes=<the current one>`.
+- **Pendings have a state.** A pending passes `waits_on`: `ready` (default),
+  `awaiting_input`, `scheduled` with `due` (hidden until that day) or
+  `external` (counted, not listed). The session start shows the blockers, then
+  `[next]` (the newest ready one), then the rest, `[awaiting input]` last.
+  Of the 11 open pendings, 4 waited on the user, 2 on a date and 1 belonged to
+  another project, all listed as if ready.
 - **The session opens on what happened after the handoff.** Beside the current
   handoff, `last:` now carries every progress or decision newer than it (up to
   5, newest first). From 08/12 no session wrote a new handoff while work went
