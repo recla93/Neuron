@@ -1560,6 +1560,15 @@ async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
         for c in f["concepts"] or []:
             if c not in keywords:
                 keywords.append(c)
+    # A turn that only links two concepts (2026-12-10): with no facts and no
+    # keywords it was refused for "no usable keywords", which the model never
+    # sent, and it retried the same call 35 times. The link's ends are its keywords.
+    if not keywords:
+        for ld in arguments.get("links") or []:
+            if isinstance(ld, dict):
+                for e in (ld.get("source"), ld.get("target")):
+                    if isinstance(e, str) and e.strip() and e.strip() not in keywords:
+                        keywords.append(e.strip())
     topic = str(arguments.get("topic") or "").strip()
     if not topic and _facts_in:
         topic = _facts_in[0]["text"][:TOPIC_MAX_LENGTH].rsplit(" ", 1)[0] or _facts_in[0]["text"][:TOPIC_MAX_LENGTH]
@@ -3336,7 +3345,9 @@ async def _call_tool_impl(name: str, arguments: dict) -> list[TextContent]:
         ctx = arguments.get("context", "")
         g = _g.get(ctx) if ctx else _g.get()
         out = await handler(arguments, ctx, g)
-        if note and out and out[0].type == "text":
+        # An error saves nothing: "saved in" beside it read as success, and the
+        # model retried the failing call (2026-12-10).
+        if note and out and out[0].type == "text" and not out[0].text.startswith("Validation error"):
             out = [TextContent(type="text", text=out[0].text + chr(10) + note), *out[1:]]
         if name == "store_turn" and out and out[0].type == "text":
             _log_placement(asked, scope, ctx or _g.active, out[0].text)

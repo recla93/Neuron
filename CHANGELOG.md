@@ -1,6 +1,11 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **A turn of links alone is stored.** A `store_turn` with only `links` (no
+  facts, no keywords) was refused for "no usable keywords"; the ends of its
+  links are now its keywords. An error reply no longer ends with "saved in
+  '<context>'": in the memory harness that pair read as success and the model
+  retried the same call 35 times.
 - **A fact says who saw the result.** The `text` field of `store_turn` now asks
   that a result the model did not see itself say whose it is ("the user
   reports..."). In the memory harness a run the user only claimed was stored
