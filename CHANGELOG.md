@@ -1,6 +1,10 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **A turn of links alone says so, and a repeat saves nothing.** It now answers
+  "links: N saved" instead of "facts: 0 saved — ... Pass facts=", which a model
+  read as a failure and resent 42 times; a turn that only repeats stored links
+  answers "nothing new" and opens no turn.
 - **A turn of links alone is stored.** A `store_turn` with only `links` (no
   facts, no keywords) was refused for "no usable keywords"; the ends of its
   links are now its keywords. An error reply no longer ends with "saved in

@@ -38,3 +38,17 @@ def test_an_error_never_says_saved(S):
     out = _call(S, {"context": "graymatter", "keywords": ["running quickly to the shop"]})
     assert out.startswith("Validation error"), out
     assert "saved in" not in out, out
+
+
+def test_links_alone_answer_without_the_facts_nudge(S):
+    out = _call(S, {"context": "graymatter", "links": [LINK]})
+    assert "links: 1 saved" in out and "Pass facts" not in out, out
+
+
+def test_the_same_links_again_open_no_new_turn(S):
+    _call(S, {"context": "graymatter", "links": [LINK]})
+    turn = S._g.get().turn_count
+    out = _call(S, {"context": "graymatter", "links": [LINK]})
+    assert out.startswith("nothing new"), out
+    assert S._g.get().turn_count == turn
+    assert "saved in" not in out, out

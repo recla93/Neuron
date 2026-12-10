@@ -1650,6 +1650,17 @@ async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
             _cur_notes.append(
                 f"dropped link {ld.get('source','?')}→{ld.get('target','?')}: {why}")
     new_links_data = _vetted_links
+    # A turn of links alone that only repeats stored links (2026-12-10): a model
+    # re-sent the same link 42 times, each one a new turn. Nothing new, no turn.
+    _links_only = not _facts_in and not arguments.get("keywords")
+    if _links_only and _vetted_links:
+        _have = {(l.source, l.target, getattr(l.link_type, "value", l.link_type)) for l in g.links}
+        if all((ld["source"], ld["target"], ld.get("link_type", "deepening")) in _have
+               for ld in _vetted_links):
+            g.turn_count -= 1
+            return [TextContent(type="text", text=(
+                f"nothing new: {len(_vetted_links)} link(s) already stored, nothing saved. "
+                "Do not send it again."))]
 
     if len(keywords) > MAX_KEYWORDS_PER_TURN:
         # Several facts can name more concepts than one turn's keyword cap: the
@@ -1944,6 +1955,10 @@ async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
         if _fact_lost else "")
     _facts_line = (f"\nfacts: {len(_fact_report)} saved — " + ", ".join(_fact_report)
                    if _fact_report else
+                   # links alone are a complete turn: the "pass facts" nudge read
+                   # as a failure and the model resent the call (2026-12-10).
+                   f"\nlinks: {len(new_links_data)} saved (a turn of links needs no fact)"
+                   if _links_only and new_links_data else
                    "\nfacts: 0 saved — this turn left no fact to recall. Pass "
                    "facts=[{kind, text, concepts, situation}] for what is worth not repeating.")
 
@@ -3347,7 +3362,7 @@ async def _call_tool_impl(name: str, arguments: dict) -> list[TextContent]:
         out = await handler(arguments, ctx, g)
         # An error saves nothing: "saved in" beside it read as success, and the
         # model retried the failing call (2026-12-10).
-        if note and out and out[0].type == "text" and not out[0].text.startswith("Validation error"):
+        if note and out and out[0].type == "text" and not out[0].text.startswith(("Validation error", "nothing new")):
             out = [TextContent(type="text", text=out[0].text + chr(10) + note), *out[1:]]
         if name == "store_turn" and out and out[0].type == "text":
             _log_placement(asked, scope, ctx or _g.active, out[0].text)
