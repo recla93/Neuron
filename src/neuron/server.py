@@ -729,7 +729,10 @@ def _all_tools() -> list[Tool]:
                                         "description": "Pending only: YYYY-MM-DD; hidden until that day (implies scheduled)."},
                                 "text": {"type": "string",
                                          "description": f"One sentence with its why, ideally under {EPISODE_MAX_CHARS} chars. "
-                                                        "ENGLISH ONLY, whatever the chat language: the memory's pivot language."},
+                                                        "ENGLISH ONLY, whatever the chat language: the memory's pivot language. "
+                                                        # 2026-12-10 harness: a run the user claimed was stored as
+                                                        # 'verified live'; a later reader cannot tell who checked.
+                                                        "A result you did not see yourself says whose it is (the user reports...)."},
                                 "concepts": {"type": "array", "items": {"type": "string"},
                                              # 2026-12-06: the asker's words, not only the writer's. Naming a
                                              # concept is the best recall signal, and it failed on Italian

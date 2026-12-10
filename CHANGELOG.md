@@ -1,6 +1,10 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **A fact says who saw the result.** The `text` field of `store_turn` now asks
+  that a result the model did not see itself say whose it is ("the user
+  reports..."). In the memory harness a run the user only claimed was stored
+  as "verified live".
 - **Reporting the state at session start saves nothing.** The first `pre_turn`
   of a session now ends by saying that the state it shows is already stored,
   and that a turn which only reports it saves nothing. In the memory harness
