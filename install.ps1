@@ -8,7 +8,7 @@
 #   -Clear / --clear  → last resort: delete the venv and rebuild (implies -Force).
 #                       CODE only — graphs/knowledge.db/bridges are never touched.
 #   -EmbedModel <name>  → embedding model to install (skips the prompt).
-#                       Default: the 384-dim multilingual MiniLM (EN+IT).
+#                       Default: the 384-dim multilingual granite R2 (EN+IT).
 param([switch]$Force, [switch]$Clear, [string]$EmbedModel = "")
 $ErrorActionPreference = "Stop"
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -251,14 +251,14 @@ function Ensure-Python {
 # dim MUST match the model — models.py guards VECTOR_DIM on the first embed.
 # Names/dims/sizes verified against fastembed's list_supported_models().
 $EmbedModels = @(
-    @{ name = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"; dim = 768;  size = "1.0 GB"; note = "multilingual (EN+IT) - default, best recall (2x storage per vector); ~1.7 GB RAM (8 GB PC minimum)" },
-    @{ name = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"; dim = 384;  size = "220 MB"; note = "multilingual (EN+IT) - light, for a weak PC; ~0.65 GB RAM" },
-    @{ name = "ibm-granite/granite-embedding-97m-multilingual-r2"; dim = 384;  size = "370 MB"; note = "multilingual (EN+IT) - balanced: mpnet's recall with less noise at MiniLM's RAM; ~0.65 GB RAM" }
+    @{ name = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"; dim = 768;  size = "1.0 GB"; note = "multilingual (EN+IT) - best recall, heaviest (2x storage per vector); ~1.7 GB RAM (8 GB PC minimum)" },
+    @{ name = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"; dim = 384;  size = "220 MB"; note = "multilingual (EN+IT) - light; ~0.65 GB RAM" },
+    @{ name = "ibm-granite/granite-embedding-97m-multilingual-r2"; dim = 384;  size = "370 MB"; note = "multilingual (EN+IT) - default: mpnet's recall with less noise, lighter than MiniLM; ~0.65 GB RAM" }
 )
-# Below 12 GB of RAM the light model is the default (2026-12-08: mpnet takes
-# +1.8 GB in the process, MiniLM +0.64 GB, for 13% fewer useful facts).
-$RamGB = try { [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB) } catch { 0 }
-$EmbedDefault = if ($RamGB -gt 0 -and $RamGB -lt 12) { 1 } else { 0 }
+# Granite is the default on every PC (2026-12-10): embedding 200 live facts in
+# one process, its working set stayed under MiniLM's (1.81 against 1.94 GB), and
+# on 08/12 it kept mpnet's useful facts; so no RAM rule picks MiniLM any more.
+$EmbedDefault = 2
 function Select-EmbedModel {
     # Explicit -EmbedModel wins; otherwise prompt, defaulting to the multilingual.
     if ($EmbedModel) {
@@ -275,7 +275,6 @@ function Select-EmbedModel {
         Write-Host ("        {0}  ({1}-dim, {2})" -f $m.name, $m.dim, $m.size)
     }
     Write-Host ""
-    if ($EmbedDefault) { Write-Host "  This PC has $RamGB GB of RAM: the light model is the default." }
     Write-Host "  Changing this later requires re-embedding the whole store."
     $a = Read-Answer "  Choice [$($EmbedDefault + 1)]"
     if ($a -match '^[1-9][0-9]*$' -and [int]$a -le $EmbedModels.Count) { return $EmbedModels[[int]$a - 1] }

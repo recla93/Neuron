@@ -31,8 +31,9 @@ is the whole suite for now.
 
 | # | Model | Size | Note |
 |---|---|---|---|
-| 1 | `sentence-transformers/paraphrase-multilingual-mpnet-base-v2` | 1.0 GB | multilingual (EN+IT), default: best recall |
-| 2 | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` | 220 MB | multilingual (EN+IT), light: for a weak PC |
+| 1 | `sentence-transformers/paraphrase-multilingual-mpnet-base-v2` | 1.0 GB | multilingual (EN+IT), best recall, heaviest |
+| 2 | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` | 220 MB | multilingual (EN+IT), light |
+| 3 | `ibm-granite/granite-embedding-97m-multilingual-r2` | 370 MB | multilingual (EN+IT), default on every PC: mpnet's recall with less noise, lighter than MiniLM |
 
 **If an install already exists**, ask: refresh the code (`-Force` /
 `--force`), rebuild the venv (`-Clear` / `--clear`), or leave it. Data is kept
