@@ -229,6 +229,19 @@ def test_session_start_says_where_the_work_stopped(tmp_path, monkeypatch):
     assert "last:" not in call("pre_turn", {"topic": "dove eravamo con neuron?"}), "only at session start"
 
 
+def test_session_start_says_reporting_the_state_saves_nothing(tmp_path, monkeypatch):
+    """2026-12-10 harness: on every 'dove eravamo' the model stored the state it had
+    just read as a 'session resumed' progress fact. The first call says not to;
+    later calls keep the plain store_turn line."""
+    g, call = _setup(tmp_path, monkeypatch, {})
+    _node(g, "neuron")
+    g.add_fact("progress", "Neuron 7 bench done.", ["neuron"], 1)
+    first = call("pre_turn", {"topic": "dove eravamo?", "profile": True})
+    later = call("pre_turn", {"topic": "dove eravamo?"})
+    assert "already stored" in first and "saves nothing" in first, first
+    assert "already stored" not in later and "then call store_turn" in later, later
+
+
 def test_the_handoff_comes_before_the_profile(tmp_path, monkeypatch):
     """2026-12-07: hooks cut the session's first block at 5000 chars from the
     end; with pendings then the profile first, a fresh Codex session got no

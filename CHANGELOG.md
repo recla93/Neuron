@@ -1,6 +1,11 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **Reporting the state at session start saves nothing.** The first `pre_turn`
+  of a session now ends by saying that the state it shows is already stored,
+  and that a turn which only reports it saves nothing. In the memory harness
+  (no Stop hook) every "dove eravamo" turn stored a "session resumed" fact
+  restating the pendings it had just read.
 - **The use bonus is gone.** `NEURON_FACT_USE_BONUS` and the score term for a
   fact's own use rate (ADR-021) are removed: off by default, measured, never
   adopted. A `pre_turn` call that still passes `arm` is ignored.

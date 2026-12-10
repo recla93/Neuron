@@ -2996,6 +2996,14 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
     # model to judge relevance it showed off-topic facts (work/design/PARCHEGGIO.md).
     tail = ("\n→ next: fold this context into your reply silently, then call "
             "store_turn(facts=[{kind, text, concepts, situation}], English only) for what is worth not repeating.")
+    # 2026-12-10, the memory harness (3 runs, every 'dove eravamo' / 'riprendiamo?'):
+    # with no Stop hook to ask "worth keeping?", this tail alone made the model save
+    # "Session resumed: recalled N pendings" each session start, the state it had just
+    # read. On the live graph none of 1583 facts is such a recap: the hook's question
+    # lets a model answer "nothing"; this line now says it too.
+    if arguments.get("profile"):
+        tail += (" The state above is already stored: a turn that only reports it "
+                 "saves nothing; store only what this turn adds.")
     # No "→ useful? confirm(...)" line since 2026-11-14: confirm is not announced
     # and explicit confirms were 1%; use is counted implicitly (ADR-015 D8).
     out_pt = out_pt + tail
