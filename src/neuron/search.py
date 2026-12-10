@@ -698,15 +698,6 @@ def _lexical(query: str, facts: list) -> dict:
             for fid, ks in keys.items()}
 
 
-def _use_rate(f: dict) -> float:
-    """ADR-021: the share of a fact's showings in which it was used, 0 until it
-    has been shown twice. It only ever ADDS to a score: a fact that was not used
-    is not less useful, it just has no proof yet (the user's rule, 2026-11-16;
-    and on the real showings dropping unused facts gained nothing)."""
-    shown = f.get("shown", 0)
-    return min(1.0, f.get("confirmed", 0) / shown) if shown >= 2 else 0.0
-
-
 # Experiment 2026-11-28: the named bonus scaled by the concept's rarity,
 # (log(N/df) / log(N)) ** NAMED_IDF over the ranked pool. 5 of the bench's 16
 # noisy facts came in on 'neuron', the product's name, named in most messages.
@@ -740,7 +731,7 @@ def _search_facts(query: str, graph, k: int, min_score: float,
                   named_bonus: float, delta: float = 1.0,
                   embed=None, newer: bool = False,
                   exclude=frozenset(), lex: float = 0.0,
-                  use: float = 0.0, proc: float = 0.0,
+                  proc: float = 0.0,
                   idf_pool: "list | None" = None,
                   unnamed: float = 0.0, around: str = "") -> list[tuple[dict, float, str]]:
     """ADR-015 D7: the facts that answer a message, not the nodes near it.
@@ -766,10 +757,6 @@ def _search_facts(query: str, graph, k: int, min_score: float,
     and both English sets: no expected fact lost, 2 more found on the English
     ones (17 -> 19 of 33), unexpected facts per message 0.73 -> 0.59-0.64. From
     0.25 up it starts trading one expected fact for another (m16 k4 in, m12 k5 out).
-
-    ``use`` (ADR-021): weight of the fact's own use rate (_use_rate). 0 unless
-    the caller is in the experiment's arm: no bench can measure it, only the
-    split of real sessions the ledger reports.
 
     ``proc`` (ADR-022 D2): added to a ``procedure`` fact when the message names
     one of its concepts whole (_names_whole), on top of ``named_bonus``. A
@@ -816,7 +803,7 @@ def _search_facts(query: str, graph, k: int, min_score: float,
         named = [c for c in f["concepts"] if _names(c, words, ignored)]
         bonus = named_bonus * max((rare.get(c, 1.0) for c in named), default=1.0) if rare else named_bonus
         score = (dot + (bonus if named else 0.0)
-                 + lex * worded.get(f["id"], 0.0) + use * _use_rate(f)
+                 + lex * worded.get(f["id"], 0.0)
                  + (proc if f["kind"] == "procedure" and any(_names_whole(c, words) for c in named) else 0.0)
                  - (unnamed if unnamed and not any(_names_whole(c, said) for c in f["concepts"]) else 0.0))
         if score >= min_score:

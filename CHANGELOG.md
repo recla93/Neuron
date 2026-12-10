@@ -1,6 +1,9 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **The use bonus is gone.** `NEURON_FACT_USE_BONUS` and the score term for a
+  fact's own use rate (ADR-021) are removed: off by default, measured, never
+  adopted. A `pre_turn` call that still passes `arm` is ignored.
 - **A fact that says a pending is done closes it.** A project fact at granite
   cosine 0.92 to an open pending, whose text has a completion word (fixed,
   done, released, merged...) not negated, deferred or partial, closes it. The

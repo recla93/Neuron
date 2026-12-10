@@ -150,11 +150,6 @@ DEJAVU_TAU = _config.env_float("NEURON_DEJAVU_TAU", -0.056)   # on mpnet's scale
 FACT_NAMED_BONUS = _config.env_float("NEURON_FACT_NAMED_BONUS", _gap(0.20))
 # Wording shared with the message (search._lexical), 2026-11-16: see _search_facts.
 FACT_LEX_BONUS   = _config.env_float("NEURON_FACT_LEX_BONUS", _gap(0.15))
-# ADR-021, OFF by default: a bonus for a fact's own use rate, applied only to the
-# sessions Gray Matter puts in the experiment's arm (pre_turn `arm`). Turn it on
-# (start: 0.10) once facts have a few weeks of shown/used counts; the ledger
-# compares the two halves.
-FACT_USE_BONUS   = _config.env_float("NEURON_FACT_USE_BONUS", _gap(0.0))
 # ADR-022 D2: a procedure whose task the message names (search._search_facts `proc`).
 FACT_PROC_BONUS  = _config.env_float("NEURON_FACT_PROC_BONUS", _gap(0.25))   # 0.25 with mpnet: same found, noise 0.57 -> 0.43 (2026-11-27)
 # 2026-12-05: taken off a pre_turn fact when neither the message nor the previous
@@ -2537,7 +2532,7 @@ def _client_tag(by=None) -> str:
 
 
 def _fact_hits(query: str, g, k: int, floor: float, delta: float,
-               newer: bool = False, exclude=frozenset(), use: float = 0.0,
+               newer: bool = False, exclude=frozenset(),
                cross: bool = False, unnamed: float = 0.0, around: str = "") -> list:
     """search._search_facts with the recall bonus. A replaced embedding (tests)
     is used for the query and the facts alike, never mixed with the model's."""
@@ -2549,7 +2544,7 @@ def _fact_hits(query: str, g, k: int, floor: float, delta: float,
         return _search._search_facts(
             query, gr, k, floor, FACT_NAMED_BONUS, delta,
             embed=None if _get_embedding is _search._get_embedding else _get_embedding,
-            newer=newer, exclude=exclude, lex=FACT_LEX_BONUS, use=use, proc=FACT_PROC_BONUS,
+            newer=newer, exclude=exclude, lex=FACT_LEX_BONUS, proc=FACT_PROC_BONUS,
             idf_pool=pool, unnamed=unnamed, around=around)
     hits = one(g)
     if others:              # the user's facts in every context; every graph's in the inbox
@@ -2762,7 +2757,7 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
     try:
         _hits = _fact_hits(_fact_q, g_pt, FACT_RECALL_K, FACT_MIN_SCORE, FACT_DELTA,
                            newer=True, exclude=_seen_ids,
-                           use=FACT_USE_BONUS if arguments.get("arm") else 0.0, cross=True,
+                           cross=True,
                            unnamed=FACT_UNNAMED_PENALTY,
                            around=str(arguments.get("around") or "")[:2000])
     except Exception as _e:  # noqa: BLE001 — no embedder: the graph still answers
