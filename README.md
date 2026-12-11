@@ -274,6 +274,7 @@ behind the gateway). Admin tools are callable but not announced unless
 | `status` / `summary` | Graph state · top nodes and recent links |
 | `switch_context` / `list_contexts` | Switch / list domain contexts (e.g. `java/spring`) |
 | `help` / `skill(name)` | One line per command · full text of a playbook on demand |
+| `self_note(kind, text, ...)` | SELF (experimental, only with `self.flag` in the graphs folder): the model's portrait or an episode in its own context `self/<model>`; `off=true` stops it for the session |
 
 </details>
 

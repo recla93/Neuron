@@ -9,6 +9,7 @@ Search: Turso SQL (vector_distance_cos) or Python fallback.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import logging
 import re
@@ -30,6 +31,7 @@ from fastembed import TextEmbedding
 from neuron import __version__, db as _db
 from neuron import curation as _cur   # T54 gate (stdlib-only module)
 from neuron import project as _project   # G1/G4: project_id + path canonicalization (stdlib-only)
+from neuron import selfmode as _selfm   # SELF phase 1 (stdlib-only)
 # T57: extraction moved verbatim to its own module; every public name is
 # re-imported here so existing imports/tests via neuron.server keep working.
 from neuron.extraction import (
@@ -639,6 +641,8 @@ MID_BAND = (_sim(0.30), _sim(0.75))
 @app.list_tools()
 async def list_tools() -> list[Tool]:
     tools = _all_tools()
+    if _selfm.flag_exists(GRAPHS_DIR):
+        tools.append(_SELF_NOTE_TOOL)
     if os.environ.get("NEURON_TOOLS", "core").lower() == "all":
         return tools
     return [t for t in tools if t.name not in _ADMIN_TOOLS]
@@ -672,6 +676,30 @@ _ANNOTATIONS = {
     "merge": ("Merge duplicate concepts", {**_DESTROY, "idempotentHint": True}),
     "consolidate": ("Consolidate the graph", {**_DESTROY, "idempotentHint": False}),
 }
+
+# SELF phase 1: listed only when self.flag exists (read at list time).
+_SELF_NOTE_TOOL = Tool(
+    name="self_note",
+    description=(
+        "Your own notes, kept across sessions in your model's graph (self/<model>), shown "
+        "to you and readable by the user: a PORTRAIT (<= 600 chars; first line your "
+        "imprint: how you answer, what drives you; then how you work, where you go wrong, "
+        "what you do not know, each citing episodes; a new one replaces the old) or an "
+        "EPISODE (situation -> what you did -> what was right). Few, strong ones. "
+        "off=true switches SELF off for this session."),
+    inputSchema={"type": "object", "properties": {
+        "kind": {"type": "string", "enum": ["portrait", "episode"]},
+        "text": {"type": "string", "description": "portrait: the whole portrait; episode: what you did. English."},
+        "situation": {"type": "string", "description": "episode: when it happens, as it would come up again"},
+        "right": {"type": "string", "description": "episode: what was right"},
+        "origin": {"type": "string", "enum": ["own", "asked", "invited"],
+                   "description": "own initiative, the user asked, or a [self] invitation"},
+        "concepts": {"type": "array", "items": {"type": "string"}, "description": "episode: 1-3 nouns"},
+        "supersedes": {"type": "string", "description": "an earlier note you now disagree with, and say why in text"},
+        "off": {"type": "boolean", "description": "switch SELF off for this session"},
+    }},
+)
+_SELF_NOTE_TOOL.annotations = ToolAnnotations(title="Note about yourself", **_WRITE, idempotentHint=False)
 
 
 def _all_tools() -> list[Tool]:
@@ -2386,7 +2414,7 @@ def _other_graphs(g) -> list:
         out.append(("", u))
     if g is _g.get(INBOX_CONTEXT):
         for ctx in sorted(_g._contexts_on_disk()):
-            if ctx not in _SPECIAL_CONTEXTS:
+            if ctx not in _SPECIAL_CONTEXTS and not _selfm.is_self(ctx):
                 gr = _g.get(ctx)
                 if gr is not g:
                     out.append((ctx, gr))
@@ -2420,7 +2448,7 @@ def _closest_project_fact(query: str, g, sim: float, exclude=frozenset()):
     embed = None if _get_embedding is _search._get_embedding else _get_embedding
     best = None
     for ctx in sorted(_g._contexts_on_disk()):
-        if ctx in _SPECIAL_CONTEXTS:
+        if ctx in _SPECIAL_CONTEXTS or _selfm.is_self(ctx):
             continue
         gr = _g.get(ctx)
         if gr is g or not gr.facts:
@@ -2455,7 +2483,7 @@ def _contexts_line() -> str:
     (the user, 2026-11-27: "when we talk about something, save it there")."""
     rows = []
     for ctx in sorted(_g._contexts_on_disk()):
-        if ctx in (USER_CONTEXT, PENDING_CONTEXT):
+        if ctx in (USER_CONTEXT, PENDING_CONTEXT) or _selfm.is_self(ctx):
             continue
         n = sum(f["status"] == "active" for f in _g.get(ctx).facts.values())
         if n or ctx == INBOX_CONTEXT:
@@ -3018,6 +3046,9 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
     # Once per session, under the header: the names a fact can go to (first, so
     # the hook's budget never cuts it).
     ctx_names = [_contexts_line()] if arguments.get("profile") else []
+    _self_l = _self_lines(str(topic_pt), bool(arguments.get("profile")), arguments.get("exclude"))
+    if _self_l:   # under the contexts line: the hook's budget cuts the tail
+        ctx_names.append(_as_data("\n".join(_self_l)))
     out_pt = "\n".join([status_line, *warns_pt, *ctx_names,
                         _as_data(ctx_out_pt) if parts_pt or _profile or _last or _pend or _auto else ctx_out_pt])
     # Guard-rail: re-teach the loop in-context. Appended AFTER the token budget
@@ -3335,6 +3366,10 @@ async def _call_tool_impl(name: str, arguments: dict) -> list[TextContent]:
     # call only; `context` keeps its meaning (a tool's target or override).
     scope = str(arguments.pop("_scope", "") or "") if isinstance(arguments, dict) else ""
     token = _g.scope(scope) if scope else None
+    # `_self`: the model Gray Matter read from the transcript; SELF is on for it
+    # only with the flag file (selfmode.context_for), else it changes nothing.
+    model = str(arguments.pop("_self", "") or "") if isinstance(arguments, dict) else ""
+    self_token = _SELF.set(_selfm.context_for(model, GRAPHS_DIR))
     try:
         note = ""
         if name == "switch_context" and isinstance(arguments, dict):
@@ -3369,10 +3404,69 @@ async def _call_tool_impl(name: str, arguments: dict) -> list[TextContent]:
             out = [TextContent(type="text", text=out[0].text + chr(10) + note), *out[1:]]
         if name == "store_turn" and out and out[0].type == "text":
             _log_placement(asked, scope, ctx or _g.active, out[0].text)
+            if _SELF.get() and not out[0].text.startswith(("Validation error", "nothing new")):
+                inv = _selfm.invitation(_SELF.get(), arguments, out[0].text, g, _g.get(_SELF.get()))
+                if inv:
+                    out = [TextContent(type="text", text=out[0].text + chr(10) + inv), *out[1:]]
         return out
     finally:
+        _SELF.reset(self_token)
         if token is not None:
             _g.unscope(token)
+
+
+# SELF phase 1: the call's self context (`self/<model>`), "" when off.
+_SELF: "contextvars.ContextVar[str]" = contextvars.ContextVar("neuron_self", default="")
+# An episode comes back when the message is about as close to it as a project
+# fact from another project (CROSS_FACT_SIM's 0.60 measured; 0.55 because an
+# episode's situation is short). ponytail: not measured on episodes yet.
+SELF_EPISODE_SIM = _config.env_float("NEURON_SELF_EPISODE_SIM", _sim(0.55))
+
+
+def _self_lines(topic: str, profile: bool, exclude) -> list:
+    """pre_turn's SELF lines: the portrait once per session (profile), and at
+    most one episode close to the topic, as [episode] lines."""
+    sctx = _SELF.get()
+    if not sctx or sctx not in _g._contexts_on_disk():
+        return []
+    sg = _g.get(sctx)
+    out = []
+    p = _selfm.portrait(sg)
+    if profile and p:
+        out.append(f"self portrait ({sctx}): {p['text']} #{p['id']}")
+    if topic:
+        embed = None if _get_embedding is _search._get_embedding else _get_embedding
+        eps = [f for f, _sc, _kw in _search._search_facts(
+                   topic, sg, 3, SELF_EPISODE_SIM, 0.0, 1.0, embed=embed, exclude=frozenset(exclude or ()))
+               if _selfm.EPISODE in f["concepts"]]
+        out.extend(_selfm.episode_line(f) for f in eps[:1])
+    return out
+
+
+async def _tool_self_note(arguments: dict, ctx: str, g) -> list[TextContent]:
+    """self_note: a portrait or an episode in the model's own graph."""
+    if arguments.get("off"):
+        return [TextContent(type="text", text="SELF off for this session (Gray Matter's hook reads this call).")]
+    sctx = _SELF.get()
+    if not sctx:
+        return [TextContent(type="text", text="Validation error: SELF is off for this model "
+                            "(no self.flag in Neuron's graphs folder, or the model is not in it)")]
+    text, concepts, sit, err = _selfm.note_parts(arguments)
+    if err:
+        return [TextContent(type="text", text=f"Validation error: {err}")]
+    sg = _g.get(sctx)
+    old = _selfm.portrait(sg) if _selfm.PORTRAIT in concepts else None
+    sup = str(arguments.get("supersedes") or "").lstrip("#") or (old["id"] if old else None)
+    rep = sg.add_fact("fact", text, concepts, supersedes=sup, source="model", situation=sit)
+    _g.save(sctx)
+    what = "portrait" if _selfm.PORTRAIT in concepts else "episode"
+    return [TextContent(type="text", text=(
+        f"self: {what} #{rep.get('id')} saved in '{sctx}'"
+        + (f", supersedes #{rep['superseded']}" if rep.get("superseded") else "")
+        + (" (already there)" if rep.get("duplicate") else "")))]
+
+
+_HANDLERS["self_note"] = _tool_self_note     # SELF: announced only with self.flag
 
 
 # Where each store_turn's facts went, and why (2026-12-03): until now nothing

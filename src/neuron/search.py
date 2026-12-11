@@ -1002,7 +1002,8 @@ def cross_context_matches(query_vec, active_ctx: str, graphs_dir: str,
     out: list[tuple] = []
     for db in sorted(glob.glob(os.path.join(graphs_dir, "graph_*.db"))):
         base = os.path.basename(db)
-        if base == active_file or not _sqlite_usable(db):
+        # self/<model>: the model's own graph is never another project (SELF)
+        if base == active_file or base.startswith("graph_self__") or not _sqlite_usable(db):
             continue
         ctx = base[len("graph_"):-len(".db")].replace("__", "/")
         try:

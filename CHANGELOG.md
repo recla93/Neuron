@@ -1,6 +1,20 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **SELF, phase 1 (off by default): the model's own notes.** With a file
+  `self.flag` in the graphs folder (empty = every model, else one model id per
+  line), each model version gets a context `self/<model>`: a portrait (at most
+  600 chars, a new one replaces the old and keeps it as a version) and episodes
+  (situation, what it did, what was right), written with the new `self_note`
+  tool, listed only with the flag. The first `pre_turn` of a session shows the
+  portrait; any `pre_turn` shows at most one episode close to the topic.
+  `store_turn` adds at most one `[self]` invitation, once a day per kind: after
+  a handoff (rewrite the portrait, with a minimal mirror: progress facts
+  followed within 7 days by a fix on two of their concepts), after a
+  correction, after a pending closed. An episode keeps its situation in its
+  text, so the `git commit` hook finds it.
+  `self/` contexts never enter the contexts line, the inbox, or cross-project
+  recall. `self_note(off=true)` switches it off for the session.
 - **The pending list is a queue.** The next pending is the oldest ready one,
   not the newest: a pending just stored jumped to the head of the session
   start over the work already in line. Work in progress still comes first.
