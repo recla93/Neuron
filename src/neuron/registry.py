@@ -125,8 +125,8 @@ class GraphRegistry:
                     if not os.path.isfile(self._db_path(saved)):
                         log.debug("active context %r has no graph file yet "
                                   "(empty context, materialised on demand)", saved)
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 — unreadable pointer: start in "default"
+            log.debug("active context not restored from %s: %s", self._active_file, e)
         self._cross_db = os.path.join(graphs_dir, "_cross_links.json")
         self._load_cross_links()
 
@@ -244,8 +244,8 @@ class GraphRegistry:
         try:
             with open(self._active_file, "w", encoding="utf-8") as f:
                 f.write(ctx)
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 — the switch holds until restart
+            log.warning("active context %r not persisted (back to the old one at restart): %s", ctx, e)
         return self._active
 
     def upgrade_all(self) -> list[str]:

@@ -9,8 +9,12 @@ mutable/patchable is resolved through the server namespace AT CALL TIME via
 
 from __future__ import annotations
 
+import logging
+
 from neuron.extraction import ExtractionResult
 from neuron.models import Link, sim as _sim
+
+log = logging.getLogger("neuron.stimulus")
 
 # Flash thresholds
 FLASH_MIN_TURN       = 3      # turns before flashes activate
@@ -190,8 +194,8 @@ def _build_context_window(extraction: ExtractionResult, turn: int, graph=None) -
                                 f"💡 Memory recall: '{kw}' (sim={sim:.2f}, "
                                 f"archived {turns_ago}t ago, {reason})"))
                             break  # one recall is enough
-        except Exception:
-            pass  # graveyard is best-effort, never block the main stimulus
+        except Exception as e:  # noqa: BLE001 — best-effort, never block the main stimulus
+            log.debug("graveyard recall failed: %s", e)
 
         if candidates:
             candidates.sort(key=lambda x: -x[0])

@@ -88,8 +88,8 @@ def _load_tunnel_config() -> dict:
     if p.exists():
         try:
             return json.loads(p.read_text(encoding="utf-8"))
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 — a broken file reads as no config
+            print(f"  {p} unreadable, ignored: {e}", file=sys.stderr)
     return {}
 
 

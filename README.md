@@ -49,8 +49,9 @@ Neuron builds a **concept graph**:
 - every meaningful turn stores **facts** (a decision, a fix, an idea, how you work) indexed by
   **concepts** with multilingual **vector embeddings** and typed **semantic links**, organized
   into topic **contexts**;
-- retrieval is **associative**, not just keyword matching — spreading activation, salience &
-  recency ranking, and cross-context "drift" surface the *right* memory even without an exact hit;
+- retrieval finds the *right* fact even without an exact hit: vector similarity to the message,
+  a bonus when the message names one of the fact's concepts, shared wording, and a newer fact on
+  the same subject brought beside the old one;
 - when a question comes back, the answer from last time comes back with it (**already seen**);
 - it runs **local-first** (one `.db` file per context, nothing leaves your machine) and can
   optionally back a **shared team memory** on Turso Cloud where several people write into the
@@ -80,7 +81,7 @@ Neuron also works alone, as a plain MCP server: see [Option C](#option-c--standa
 
 |  | Feature | What it means for you |
 |---|---|---|
-| 🧩 | **Associative memory** | Hebbian link reinforcement, spreading activation, salience/recency ranking — memories that fire together wire together. |
+| 🧩 | **Associative memory** | Facts recalled by meaning and by the concepts a message names; concepts linked by typed, Hebbian-reinforced links that fade when unused. |
 | 🌐 | **Any MCP client** | Claude Desktop/Code, Cursor, OpenCode, VS Code, Windsurf, Zed, Cline/Roocode, Continue, Cody, Amazon Q — plus ChatGPT via an HTTP bridge. |
 | 💾 | **Local-first, zero setup** | Embedded libSQL with native `vector_distance_cos()`. One file. No server, no port, no cloud required. |
 | 👥 | **Shared team brain (optional)** | Flip on Turso Cloud and everyone writes into one graph — atomic, concurrent, no one's save clobbers another's. |
@@ -115,9 +116,11 @@ fact followed by three newer ones on its subject is shown as **outdated**: the s
 (keyword + embedding + salience + domain), each
 relationship a **typed link** (`cause-effect`, `analogy`, `evolution`, `contrast`,
 `deepening`, `instance-of`). Links that keep co-activating get **reinforced**; idle tangential
-ones get **pruned**; concepts you stop touching fade to **dormant**. Retrieval blends vector
-similarity, graph traversal and salience — so the model recalls what *matters*, not only what
-literally matches.
+ones get **pruned**; concepts you stop touching lose salience and fade to **dormant**. Facts
+never fade: they leave recall only when superseded or retired. Fact recall scores each active
+fact by cosine similarity to the message, plus a bonus when the message names one of its
+concepts, plus shared wording; concepts (nodes) are ranked by similarity, salience and recency.
+The thresholds are measured on the sets in [`bench/`](bench/) (see **Benchmarks** below).
 
 ---
 
@@ -273,7 +276,7 @@ behind the gateway). Admin tools are callable but not announced unless
 |---|---|
 | `status` / `summary` | Graph state · top nodes and recent links |
 | `switch_context` / `list_contexts` | Switch / list domain contexts (e.g. `java/spring`) |
-| `help` / `skill(name)` | One line per command · full text of a playbook on demand |
+| `help` | One line per command; the playbooks are `neuron://skill/...` resources |
 | `self_note(kind, text, ...)` | SELF (experimental, only with `self.flag` in the graphs folder): the model's portrait or an episode in its own context `self/<model>`; `off=true` stops it for the session |
 
 </details>
@@ -284,14 +287,15 @@ behind the gateway). Admin tools are callable but not announced unless
 | Tool | Description |
 |---|---|
 | `get_context(topic, ...)` | Related nodes/links; `format=compact` for injection (`pre_turn` covers it in the loop) |
-| `find_candidates(keywords)` / `vector_search(keywords)` | Similar existing keywords · semantic search over concepts |
+| `find_candidates(keywords)` | Similar existing keywords |
 | `forgotten` / `recall` | Concepts idle for N turns (`facts=true`: dormant facts, what a flash shows) · bring an archived node back |
 | `dismiss(keywords)` | Negative feedback: lower salience and trust of misleading associations |
-| `merge(canonical, aliases)` / `consolidate` / `dedup` | Absorb duplicates into one · merge near-duplicates by cosine · toggle keyword dedup |
-| `extract(text)` / `auto(text)` | Standalone extraction · extract-and-save in one call |
-| `prune` / `flash` | Force-prune expired links · toggle semantic flashbacks |
-| `introspect` | Self-model: strongest concepts, recent growth, weakest areas |
-| `export` / `reset` | Export the graph as JSON · clear it (requires `confirm=true`) |
+| `merge(canonical, aliases)` / `consolidate` | Absorb duplicates into one · merge near-duplicates by cosine |
+| `retire(facts)` | Take facts out of recall with no replacement; `restore=true` brings them back |
+| `export` | Export the graph as JSON |
+
+`dedup`, `flash`, `reset`, `prune`, `introspect`, `vector_search`, `skill`, `auto` and `extract`
+were removed in 7.1.0 (see the [CHANGELOG](CHANGELOG.md)).
 
 </details>
 
@@ -302,12 +306,12 @@ behind the gateway). Admin tools are callable but not announced unless
 ```
 neuron/
 ├── src/neuron/
-│   ├── server.py        # MCP server: ~22 tools, handshakes, skill delivery
+│   ├── server.py        # MCP server: 17 tools, handshakes, skill delivery
 │   ├── models.py        # Dataclasses: Node, Link, Graph
 │   ├── db.py            # 3-tier DB: Turso Cloud → pyturso → sqlite3
 │   ├── registry.py      # Multi-context graph registry (java/spring, python/django)
 │   ├── extraction.py    # SemanticExtractor: keyword/topic/domain (0 LLM tokens)
-│   ├── search.py        # Hybrid vector search (cosine + salience + recency)
+│   ├── search.py        # Fact recall (cosine + named concepts + wording), linear scan
 │   ├── stimulus.py      # Spreading activation, flash, auto-link
 │   ├── curation.py      # Quality gate: drops verbs, paths, phrases at write time
 │   ├── funnel.py        # Skill delivery: signpost + packaged skill files
@@ -326,6 +330,42 @@ neuron/
 - **3-tier DB**: Turso Cloud → pyturso (native vector SQL) → sqlite3 (stdlib fallback).
 - **0-token extraction**: keyword/topic/domain extraction via regex + heuristics, no LLM calls.
 - **Spreading activation**: BFS on the graph to propagate importance from seed nodes.
+
+---
+
+## 📏 Benchmarks
+
+`bench/run.py` writes a fixed memory (the `facts` of a set) through the public tool path, in a
+throwaway graph, then asks each real message through the path the hook uses and checks which
+expected facts come back. It runs on the real embedder and never touches your memory.
+
+```bash
+python neuron/bench/run.py --mode message
+```
+
+| Set | Facts | Messages | What it tests |
+|---|---|---|---|
+| `recall.json` | 34 | 22 | real messages, Italian |
+| `recall_en_all.json` / `recall_en_text.json` | 34 | 22 | the same, in English |
+| `recall_proc.json` | 41 | 14 | procedures recalled when the task is named |
+| `recall_tried.json` | 30 | 24 | rejected ideas proposed again in other words |
+
+Results are kept in [`bench/results/`](bench/results/). On `recall.json`, message mode:
+
+| Run | Expected facts found | Messages complete | Unexpected facts / message | Facts on off-topic messages |
+|---|---|---|---|---|
+| F0, node recall (v1 set) | 14/31 (0.45) | 10/20 | 0.90 | 3 |
+| F2, fact recall (v1 set) | 16/31 (0.52) | 11/20 | 0.50 | 0 |
+| N7, current (v2 set) | 21/33 (0.64) | 14/22 | 0.73 | 0 |
+
+On the v1 set, vector similarity alone at the same floor found 16/31 expected facts; with the
+named-concept bonus, 19/31 (2026-11-08, noted in `search._search_facts`).
+
+**Limits.** The sets are small: one fact or one message moves a rate by 3 to 5 points. Some thresholds
+(cross-project recall, the unnamed-concept penalty, the context vote) were tuned on a few hundred
+real messages judged blind; those are private conversations and are not in the repository. Each
+search is a linear scan (numpy for facts, `vector_distance_cos` with no vector index for
+concepts): fine for a personal memory, not sized for a large team graph.
 
 ---
 
@@ -405,6 +445,6 @@ told to call tools that are not there.</sub>
 
 ## 📜 License
 
-**PolyForm Noncommercial 1.0.0 or PolyForm Internal Use 1.0.0**, at your choice: free for noncommercial use, and for your company's internal business operations. Redistribution and products built on it are not covered. See [LICENSE](LICENSE) and [LICENSE-INTERNAL-USE](LICENSE-INTERNAL-USE).
+**PolyForm Noncommercial 1.0.0 or PolyForm Internal Use 1.0.0**, at your choice: free for noncommercial use, and for your company's internal business operations. Under Noncommercial you may also share copies and changes, for noncommercial purposes; Internal Use does not allow distribution. Neither license covers commercial products built on it, and neither is an OSI open-source license. See [LICENSE](LICENSE) and [LICENSE-INTERNAL-USE](LICENSE-INTERNAL-USE).
 
 <div align="center"><sub>Built with 🧠 — because your AI shouldn't forget everything the moment you close the tab.</sub></div>

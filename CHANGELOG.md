@@ -31,6 +31,22 @@
   text, so the `git commit` hook finds it.
   `self/` contexts never enter the contexts line, the inbox, or cross-project
   recall. `self_note(off=true)` switches it off for the session.
+- **The README says what the code does.** It listed nine tools removed in
+  7.1.0 (`dedup`, `flash`, `reset`, `prune`, `introspect`, `vector_search`,
+  `skill`, `auto`, `extract`); it credited fact recall with salience and
+  recency ranking, which only concepts have; it said the Noncommercial license
+  does not allow redistribution, which it does for noncommercial purposes. A
+  new Benchmarks section gives the method, the sets, the stored results and
+  their limits. A comment in `search.py` no longer promises a native vector
+  index: none is created.
+- **Two writers no longer share one temp file.** The recall-warm thread and an
+  inline save wrote the same `_recall_vectors.bin.tmp`; each writer now has
+  its own, removed when the replace fails; one left by a killed writer goes
+  after an hour.
+- **Five silent failures now say so**: the active context not restored or not
+  persisted, the Turso Cloud contexts not listed by `manage`, an unreadable
+  tunnel config, a failed graveyard recall. The other `except: pass` blocks
+  (closing, rollback, console setup, migrations) stay quiet on purpose.
 - **The pending list is a queue.** The next pending is the oldest ready one,
   not the newest: a pending just stored jumped to the head of the session
   start over the work already in line. Work in progress still comes first.

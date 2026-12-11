@@ -45,8 +45,8 @@ def _contexts() -> list[str]:
                     "SELECT DISTINCT context FROM nodes").fetchall() if c}
             finally:
                 conn.close()
-    except Exception:
-        pass
+    except Exception as e:  # noqa: BLE001 — the local files are still listed
+        print(f"  (contexts on Turso Cloud not listed: {e})", file=sys.stderr)
     return sorted(ctxs) or ["default"]
 
 

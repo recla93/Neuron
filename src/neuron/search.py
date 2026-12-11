@@ -285,8 +285,8 @@ def _search_embeddings(
     # --- Python fallback (non-Turso, or every Turso query failed) ---
     # TRUE cosine; a missing vector is embedded ONCE and cached on the node.
     # Complexity ceiling (P1 #7): this is an O(N) linear scan over all nodes per
-    # query — fine up to ~1000 nodes (MAX_NODES caps the store at 500 by default).
-    # Beyond that, prefer the Turso vector_distance_cos path (native index).
+    # query — fine up to ~1000 nodes (MAX_NODES, default 1000). The Turso path
+    # above is a full scan too: no vector index is created (no vector_top_k).
     import numpy as np   # the Python dot below cost 4.6M multiplications per 5 pre_turns (02/12)
     qv = np.asarray(query_vec, dtype=np.float64)
     q_norm = float(np.sqrt(qv @ qv)) or 1.0
@@ -416,7 +416,17 @@ def _recall_to_disk(eid: int, texts: "set[str]") -> None:
     if not path or not rows:
         return
     try:
-        tmp = path + ".tmp"
+        # One .tmp per writer: the recall-warm thread and an inline save could
+        # write the same file at once (review 11/12); os.replace keeps the last.
+        tmp = f"{path}.{os.getpid()}-{threading.get_ident()}.tmp"
+        import glob
+        import time   # a writer killed mid-write leaves its .tmp: one older than an hour goes now
+        for old in glob.glob(glob.escape(path) + ".*.tmp"):
+            try:
+                if old != tmp and time.time() - os.path.getmtime(old) > 3600:
+                    os.remove(old)
+            except OSError:
+                pass   # another process holds it, or it just went
         with open(tmp, "wb") as f:
             f.write((json.dumps({"model": _S().NS_EMBED_MODEL, "dim": len(rows[0][1])}) + "\n").encode())
             for t, v in rows:
@@ -424,6 +434,10 @@ def _recall_to_disk(eid: int, texts: "set[str]") -> None:
         os.replace(tmp, path)
     except OSError as e:
         log.debug("recall vectors not saved: %s", e)
+        try:      # a named .tmp left behind would never be overwritten again
+            os.remove(tmp)
+        except OSError:
+            pass
 
 
 def _embed_recall(emb, eid: int, texts: list[str]) -> None:
