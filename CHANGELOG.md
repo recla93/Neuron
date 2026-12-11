@@ -1,6 +1,9 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **The pending list is a queue.** The next pending is the oldest ready one,
+  not the newest: a pending just stored jumped to the head of the session
+  start over the work already in line. Work in progress still comes first.
 - **A turn of links alone says so, and a repeat saves nothing.** It now answers
   "links: N saved" instead of "facts: 0 saved — ... Pass facts=", which a model
   read as a failure and resent 42 times; a turn that only repeats stored links

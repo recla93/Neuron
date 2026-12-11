@@ -86,7 +86,7 @@ def test_pendings_past_the_cap_are_counted_not_hidden(S, monkeypatch):
 
 
 def test_pending_states_order_hide_and_count(S, monkeypatch):
-    """2026-12-09, ticket states: the newest ready is [next], awaiting_input comes
+    """2026-12-09, ticket states: the oldest ready is [next] (a queue, 11/12), awaiting_input comes
     after what can be done now, scheduled hides until its day, external is counted."""
     _call(S, "store_turn", {"facts": [
         {"kind": "pending", "text": "Old ready task stays open.", "concepts": ["task"]},
@@ -107,8 +107,8 @@ def test_pending_states_order_hide_and_count(S, monkeypatch):
         f["created_at"] = {"Old": "2026-12-01", "Ask": "2026-12-02", "Bad": "2026-12-03",
                            "Newest": "2026-12-04"}.get(f["text"].split()[0], "2026-12-01") + "T10:00:00"
     line = _start(S).split("pending: ", 1)[1].split(chr(10))[0]
-    assert line.startswith("[next] Newest ready task"), line
-    assert line.index("Old ready") < line.index("Bad state") < line.index("[awaiting input] Ask"), line
+    assert line.startswith("[next] Old ready task"), line
+    assert line.index("Bad state") < line.index("Newest ready") < line.index("[awaiting input] Ask"), line
     assert "Rerun" not in line and "Kafka" not in line, line
     assert "+1 scheduled later" in line and "+1 external" in line, line
     shown, *_ = S._plan_pending(S._open_pending("graymatter"), today="2999-12-20")

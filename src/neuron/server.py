@@ -2287,7 +2287,7 @@ def _due(f: dict) -> str:
 
 def _plan_pending(pend: list, today: str = "") -> tuple:
     """The open pendings as the session start shows them: blockers, the next one
-    (the newest in_progress, else the newest ready), what can be done now (ready, scheduled once due) in plan
+    (the newest in_progress, else the OLDEST ready), what can be done now (ready, scheduled once due) in plan
     order, then awaiting_input. Not listed, counted: scheduled before its day and
     external. Returns (shown, n_scheduled, n_external, next)."""
     from datetime import date
@@ -2296,8 +2296,11 @@ def _plan_pending(pend: list, today: str = "") -> tuple:
     ext = [f for f in pend if _waits(f) == "external"]
     now = [f for f in pend if f not in sched and f not in ext]
     ready = [f for f in now if _waits(f) != "awaiting_input" and BLOCKER not in f["concepts"]]
-    nxt = max(ready, key=lambda f: (_waits(f) == IN_PROGRESS, f.get("created_at") or "", f["turn"] or 0),
-              default=None)
+    # A queue (user, 11/12): the newest ready had jumped to the head as [next] over
+    # the work already in line; work begun (in_progress) still comes first.
+    prog = [f for f in ready if _waits(f) == IN_PROGRESS]
+    nxt = (max(prog, key=lambda f: (f.get("created_at") or "", f["turn"] or 0)) if prog else
+           min(ready, key=lambda f: (f.get("created_at") or "", f["turn"] or 0), default=None))
     now.sort(key=lambda f: (BLOCKER not in f["concepts"], f is not nxt, _waits(f) == "awaiting_input"))
     return now, len(sched), len(ext), nxt
 
