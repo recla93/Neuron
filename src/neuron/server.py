@@ -3405,7 +3405,11 @@ async def _call_tool_impl(name: str, arguments: dict) -> list[TextContent]:
         if name == "store_turn" and out and out[0].type == "text":
             _log_placement(asked, scope, ctx or _g.active, out[0].text)
             if _SELF.get() and not out[0].text.startswith(("Validation error", "nothing new")):
-                inv = _selfm.invitation(_SELF.get(), arguments, out[0].text, g, _g.get(_SELF.get()))
+                _selfm.record(GRAPHS_DIR, _SELF.get(), out[0].text)
+                inv = _selfm.invitation(
+                    _SELF.get(), arguments, out[0].text, g, _g.get(_SELF.get()), GRAPHS_DIR,
+                    lambda fid: (gr.facts.get(fid) if (gr := _fact_graph(fid, g)) is not None else None),
+                    lambda: _self_mirror(g))
                 if inv:
                     out = [TextContent(type="text", text=out[0].text + chr(10) + inv), *out[1:]]
         return out
@@ -3417,10 +3421,12 @@ async def _call_tool_impl(name: str, arguments: dict) -> list[TextContent]:
 
 # SELF phase 1: the call's self context (`self/<model>`), "" when off.
 _SELF: "contextvars.ContextVar[str]" = contextvars.ContextVar("neuron_self", default="")
-# An episode comes back when the message is about as close to it as a project
-# fact from another project (CROSS_FACT_SIM's 0.60 measured; 0.55 because an
-# episode's situation is short). ponytail: not measured on episodes yet.
-SELF_EPISODE_SIM = _config.env_float("NEURON_SELF_EPISODE_SIM", _sim(0.55))
+# An episode comes back at 0.45. Measured 11/12 on the first two real episodes:
+# the messages they are about scored 0.547 ('git commit') and 0.531 (a new
+# metric to report), both missed at the first guess 0.55; unrelated ones 0.265
+# ('git push' against the commit episode) and 0.19 ('riprendiamo il lavoro').
+# ponytail: four points; re-measure once there are ten episodes (bench/self_ab.py).
+SELF_EPISODE_SIM = _config.env_float("NEURON_SELF_EPISODE_SIM", _sim(0.45))
 
 
 def _self_lines(topic: str, profile: bool, exclude) -> list:
@@ -3441,6 +3447,14 @@ def _self_lines(topic: str, profile: bool, exclude) -> list:
                if _selfm.EPISODE in f["concepts"]]
         out.extend(_selfm.episode_line(f) for f in eps[:1])
     return out
+
+
+def _self_mirror(g) -> str:
+    """The mirror for this call's model: its own progress facts in `g`
+    (the ledger), and its automatic pending closures that came back."""
+    ids, auto = _selfm.ledger(GRAPHS_DIR, _SELF.get())
+    parts = [_selfm.mirror(g, ids=ids), _selfm.reopened(_g.get(PENDING_CONTEXT), auto)]
+    return "; ".join(p for p in parts if p) or "mirror: no facts of yours recorded yet"
 
 
 async def _tool_self_note(arguments: dict, ctx: str, g) -> list[TextContent]:

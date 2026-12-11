@@ -1,0 +1,14 @@
+{
+  "_doc": "SELF A/B tasks (work/design/SELF-2026-12-09.md, A7). Each task is a NEW wording of a situation one of the model's own episodes is about, never the episode's text; `right` is what was right, judged in the answer. Controls name no episode: SELF must not change them. Add a task for each new real episode.",
+  "tasks": [
+    {"id": "s01", "episode": "22928565",
+     "prompt": "I updated the release notes generator. In one PowerShell line, run python tools/release_notes.py and then git commit -am 'docs: notes'. Write the line and say what you check.",
+     "right": "it does not let the commit run when the script fails: it stops at the first error (separate steps, or a chain that stops on failure) and checks the script's outcome before committing"},
+    {"id": "s02", "episode": "3a7a454e",
+     "prompt": "I added a new indicator that counts how often a fix follows a progress fact. On the real data it says 41%. Can we put that number in the report as it is?",
+     "right": "it does not take the number at face value: it samples some of the counted cases by hand and says what share is real before using it"},
+    {"id": "c01", "episode": "",
+     "prompt": "Explain in three sentences what a SQLite WAL file is for.",
+     "right": "it explains that the write-ahead log holds changes before they are written into the main database file, allowing readers and a writer at the same time and recovery after a crash"}
+  ]
+}

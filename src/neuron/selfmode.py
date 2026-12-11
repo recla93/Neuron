@@ -11,6 +11,7 @@ model, else one model id per line. Stdlib only: the server wires it in.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 from datetime import date, datetime, timedelta
@@ -62,17 +63,82 @@ def episode_line(f: dict) -> str:
     return f"[episode] {f['text']} #{f['id']}"
 
 
-def mirror(g, days: int = MIRROR_DAYS) -> str:
+# Phase 2: which facts each model wrote. A fact records its client, not its
+# model, so SELF keeps its own ledger beside the graphs: one JSON line per
+# store_turn made with SELF on (the ids saved, the pendings it closed on its
+# own). No schema change; the mirror filters on it.
+LEDGER = "self_facts.jsonl"
+_SAVED = re.compile(r"facts: \d+ saved — ([^\n]*)")
+_IDS = re.compile(r"#([0-9a-f]{8}) \w+")
+_AUTO = re.compile(r"closes pending #([0-9a-f]{8}) \(automatically\)")
+
+
+def record(folder: str, ctx: str, report: str) -> None:
+    m = _SAVED.search(report or "")
+    if not (folder and ctx and m):
+        return
+    row = {"day": date.today().isoformat(), "self": ctx,
+           "facts": _IDS.findall(m.group(1)), "auto_closed": _AUTO.findall(report)}
+    try:
+        with open(os.path.join(folder, LEDGER), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row) + "\n")
+    except OSError:
+        pass                          # the mirror loses one turn, never the store
+
+
+def ledger(folder: str, ctx: str) -> "tuple[set, set]":
+    """(fact ids this model wrote, pendings auto-closed by its facts)."""
+    ids, auto = set(), set()
+    try:
+        with open(os.path.join(folder, LEDGER), encoding="utf-8") as fh:
+            for ln in fh:
+                try:
+                    row = json.loads(ln)
+                except ValueError:
+                    continue
+                if row.get("self") == ctx:
+                    ids.update(row.get("facts") or [])
+                    auto.update(row.get("auto_closed") or [])
+    except OSError:
+        pass
+    return ids, auto
+
+
+def _words(text: str) -> set:
+    return set(re.findall(r"[a-z0-9]{3,}", str(text or "").lower()))
+
+
+REOPEN_OVERLAP = 0.6    # word overlap (Jaccard) for "the same pending, stored again"
+
+
+def reopened(pending_g, auto_closed: set) -> str:
+    """Pendings closed automatically by this model's facts that came back: a
+    later pending with mostly the same words (the closure note says 'if it is
+    not done, store it again'). A premature closure."""
+    if pending_g is None or not auto_closed:
+        return ""
+    closed = [pending_g.facts[i] for i in auto_closed if i in pending_g.facts]
+    later = [f for f in pending_g.facts.values() if f["kind"] == "pending"]
+    back = 0
+    for c in closed:
+        w = _words(c["text"])
+        back += any(f["created_at"] > c["created_at"] and f["id"] != c["id"] and w
+                    and len(w & _words(f["text"])) / len(w | _words(f["text"])) >= REOPEN_OVERLAP
+                    for f in later)
+    return f"pendings: {back} of {len(closed)} closed automatically by your facts came back" if closed else ""
+
+
+def mirror(g, days: int = MIRROR_DAYS, ids: "set | None" = None) -> str:
     """The minimal mirror (R2): progress facts followed within `days` by a fix
     sharing at least two of their concepts. Per concept, top 3.
     Live graymatter 11/12: one shared concept matched 272 of 420 (hubs like
     'release', 'gate'), two matched 33 (8%); of 5 sampled pairs 1-2 were a 'done'
     later proved wrong, the rest follow-up work: a signal, not a verdict.
-    ponytail: every progress of the graph, not only this model's (a fact records
-    its client, not its model); per model once facts carry it."""
+    `ids`: only the progress facts this model wrote (the ledger); None = all."""
     def when(f):
         return datetime.fromisoformat(f["created_at"][:19])
-    prog = [f for f in g.facts.values() if f["kind"] == "progress" and "handoff" not in f["concepts"]]
+    prog = [f for f in g.facts.values() if f["kind"] == "progress" and "handoff" not in f["concepts"]
+            and (ids is None or f["id"] in ids)]
     fixes = [f for f in g.facts.values() if f["kind"] == "fix"]
     hit, themes = 0, {}
     for p in prog:
@@ -92,27 +158,64 @@ def mirror(g, days: int = MIRROR_DAYS) -> str:
             + (f" ({top})" if top else ""))
 
 
-# One invitation of each type per model per day (W4: few episodes, strong ones).
-# ponytail: in memory, a restart may invite twice in a day.
+# One invitation of each type per model per day (W4: few episodes, strong ones),
+# kept in INVITED_FILE beside the graphs: in memory only, a daemon restart (every
+# live install) invited again the same day. No folder: memory only (tests).
+INVITED_FILE = "self_invited.json"
 _INVITED: dict = {}
 
 
-def _once(ctx: str, kind: str) -> bool:
-    key, today = (ctx, kind), date.today().isoformat()
-    if _INVITED.get(key) == today:
+def _once(ctx: str, kind: str, folder: str = "") -> bool:
+    key, today = f"{ctx}|{kind}", date.today().isoformat()
+    path = os.path.join(folder, INVITED_FILE) if folder else ""
+    seen = _INVITED
+    if path:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                seen = json.load(fh)
+        except (OSError, ValueError):
+            seen = {}
+    if seen.get(key) == today:
         return False
-    _INVITED[key] = today
+    seen[key] = today
+    if path:
+        try:
+            with open(path + ".tmp", "w", encoding="utf-8") as fh:
+                json.dump(seen, fh)
+            os.replace(path + ".tmp", path)
+        except OSError:
+            pass                      # a lost mark costs one extra invitation, never a store
     return True
 
 
-def invitation(ctx: str, arguments: dict, report: str, g, self_g) -> str:
+def _q(text: str, cap: int = 220) -> str:
+    """A fact's text as a quoted argument of the draft call: one line, no quote
+    that would close it, cut at a word."""
+    t = " ".join(str(text or "").split()).replace("'", "’")
+    return t if len(t) <= cap else t[:cap].rsplit(" ", 1)[0] + "…"
+
+
+def draft(old: "dict | None", new_text: str) -> str:
+    """The episode the daemon composes on a correction (design ch. 9.3, point 4):
+    what was expected (the corrected fact), what was right (the correction).
+    The model accepts it, rewrites it or ignores it."""
+    if not old:
+        return ""
+    sit = old.get("situation") or ", ".join(c for c in old.get("concepts", []) if c != "handoff")
+    return (f"Draft: self_note(kind='episode', origin='invited', situation='{_q(sit, 120)}', "
+            f"text='expected: {_q(old.get('text'))}', right='{_q(new_text)}')")
+
+
+def invitation(ctx: str, arguments: dict, report: str, g, self_g,
+               folder: str = "", lookup=None, mirror_text=None) -> str:
     """At most one line, appended to a store_turn answer, in the three moments
     that already exist: a handoff (rewrite the portrait), a correction (an
-    episode), a pending closed (a take-away)."""
+    episode, drafted when `lookup(fid)` finds the corrected fact), a pending
+    closed (a take-away)."""
     facts = [f for f in arguments.get("facts") or [] if isinstance(f, dict)]
-    if str(arguments.get("handoff") or "").strip() and _once(ctx, PORTRAIT):
+    if str(arguments.get("handoff") or "").strip() and _once(ctx, PORTRAIT, folder):
         cur = portrait(self_g)
-        mir = mirror(g)
+        mir = mirror_text() if callable(mirror_text) else mirror(g)
         return ("[self] End of a block. Rewrite your portrait? "
                 + (f"Current: #{cur['id']} (pre_turn(topic='#{cur['id']}')). " if cur else "None yet. ")
                 + (f"{mir}. " if mir else "")
@@ -122,13 +225,15 @@ def invitation(ctx: str, arguments: dict, report: str, g, self_g) -> str:
     fixed = next((f for f in facts if (f.get("kind") == "fix" and f.get("supersedes"))
                   or (isinstance(f.get("link"), dict)
                       and f["link"].get("type") in ("disputes", "failed_for"))), None)
-    if fixed is not None and _once(ctx, EPISODE):
+    if fixed is not None and _once(ctx, EPISODE, folder):
         old = str(fixed.get("supersedes") or fixed["link"].get("to") or "").lstrip("#")
-        return (f"[self] You corrected #{old}. An episode? self_note(kind='episode', situation=<when "
-                "it happens>, text=<what I did>, right=<what was right>, origin='invited'). "
-                "Not worth it? Ignore this line.")
+        d = draft(lookup(old) if lookup else None, fixed.get("text", ""))
+        return (f"[self] You corrected #{old}. An episode? "
+                + (f"{d}. Keep it, rewrite it, or ignore this line." if d else
+                   "self_note(kind='episode', situation=<when it happens>, text=<what I did>, "
+                   "right=<what was right>, origin='invited'). Not worth it? Ignore this line."))
     closed = re.search(r"closes pending #([0-9a-f]{8})", report)
-    if closed and _once(ctx, "pending"):
+    if closed and _once(ctx, "pending", folder):
         return (f"[self] Pending #{closed.group(1)} closed. A take-away on how you work? "
                 "self_note(kind='episode', ..., origin='invited'). Nothing? Ignore this line.")
     return ""
@@ -190,6 +295,26 @@ if __name__ == "__main__":   # self-check: python -I selfmode.py
     assert invitation("self/m", {"handoff": "x"}, "", g, sg) == ""        # once a day
     assert "corrected #p1" in invitation("self/m", {"facts": [{"kind": "fix", "supersedes": "p1"}]}, "", g, sg)
     assert "Pending #0123abcd" in invitation("self/m", {}, "#x fix, closes pending #0123abcd", g, sg)
+    old = {"id": "p1", "text": "it's done", "concepts": ["hook", "recall"], "situation": ""}
+    _INVITED.clear()
+    line = invitation("self/m", {"facts": [{"kind": "fix", "supersedes": "p1", "text": "it was not"}]},
+                      "", g, sg, lookup={"p1": old}.get)
+    assert "situation='hook, recall'" in line and "text='expected: it’s done'" in line \
+        and "right='it was not'" in line, line
+    f2 = tempfile.mkdtemp()
+    assert _once("self/m", "x", f2) and not _once("self/m", "x", f2)
+    _INVITED.clear()
+    assert not _once("self/m", "x", f2), "the mark survives a restart"
+    led = tempfile.mkdtemp()
+    record(led, "self/m", "facts: 2 saved — #p1 progress, #aaaaaaaa fix, closes pending #bbbbbbbb (automatically)")
+    record(led, "self/m", "facts: 1 saved — #0000000a progress")
+    record(led, "self/x", "facts: 1 saved — #11111111 progress")
+    ids, auto = ledger(led, "self/m")
+    assert ids == {"aaaaaaaa", "0000000a"} and auto == {"bbbbbbbb"}, (ids, auto)   # "p1" is no id
+    assert mirror(g, ids={"zzz"}) == "" and mirror(g, ids={"p1"}).startswith("mirror: 1 of 1")
+    pg = G([{**fact("bbbbbbbb", "pending", [], 1), "text": "fix the export of empty contexts"},
+            {**fact("cccccccc", "pending", [], 3), "text": "fix the export of the empty contexts again"}])
+    assert reopened(pg, auto) == "pendings: 1 of 1 closed automatically by your facts came back"
     assert note_parts({"kind": "episode", "text": "a", "situation": "s"})[3]   # no `right`
     assert note_parts({"kind": "portrait", "text": "x" * 601})[3]
     t, c, s, e = note_parts({"kind": "episode", "text": "a", "right": "b", "situation": "s", "origin": "asked"})

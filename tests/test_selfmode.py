@@ -81,3 +81,38 @@ def test_self_graph_is_not_another_project(S, tmp_path):
     S._g.save("self/claude-opus-5-5")
     assert all(not c.startswith("self/") for c, _g in S._other_graphs(S._g.get("inbox")))
     assert "self/" not in S._contexts_line()
+
+
+def test_a_correction_brings_a_drafted_episode_once_a_day(S, tmp_path):
+    """Phase 2: the daemon drafts the episode from the corrected fact and the
+    correction; the daily mark is on disk, so a restart does not invite again."""
+    _on(tmp_path)
+    first = _call(S, "store_turn", {"facts": [{"kind": "progress", "text": "The deploy script is done and verified.",
+                                                "concepts": ["deploy", "script"]}]})
+    old = first.split("facts: 1 saved — #")[1][:8]
+    out = _call(S, "store_turn", {**M, "facts": [{"kind": "fix", "supersedes": old,
+                                                   "text": "The deploy script skipped the hooks folder.",
+                                                   "concepts": ["deploy", "script"]}]})
+    assert f"[self] You corrected #{old}. An episode? Draft: self_note(kind='episode'" in out, out
+    assert "text='expected: The deploy script is done and verified.'" in out
+    assert "right='The deploy script skipped the hooks folder.'" in out
+    S._selfm._INVITED.clear()                                   # a daemon restart
+    again = _call(S, "store_turn", {**M, "facts": [{"kind": "fix", "link": {"type": "disputes", "to": old},
+                                                     "text": "Hooks folder copied by hand.", "concepts": ["deploy"]}]})
+    assert "[self]" not in again
+    assert (tmp_path / "self_invited.json").exists()
+
+
+def test_the_mirror_counts_only_this_models_facts(S, tmp_path):
+    """Phase 2: the ledger records the facts a model wrote with SELF on; the
+    handoff's mirror reads only those."""
+    _on(tmp_path)
+    other = _call(S, "store_turn", {"facts": [{"kind": "progress", "text": "Someone else finished the import.",
+                                                "concepts": ["import", "csv"]}]})
+    mine = _call(S, "store_turn", {**M, "facts": [{"kind": "progress", "text": "The export is finished.",
+                                                    "concepts": ["export", "csv"]}]})
+    mine_id = mine.split("saved — #")[1][:8]
+    ids, _ = S._selfm.ledger(str(tmp_path), "self/claude-opus-5-5")
+    assert ids == {mine_id}, (ids, other)
+    out = _call(S, "store_turn", {**M, "handoff": "Export done."})
+    assert "mirror: 0 of 1 progress facts" in out, out

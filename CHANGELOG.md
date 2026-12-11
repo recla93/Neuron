@@ -1,6 +1,22 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **SELF drafts the episode on a correction.** When a fix supersedes or a
+  fact disputes an earlier one, the `[self]` invitation carries a ready
+  `self_note` call: the corrected fact as what was expected, the correction as
+  what was right. The model keeps it, rewrites it or ignores it. The
+  once-a-day mark of each invitation is kept in `self_invited.json` beside the
+  graphs: a daemon restart no longer invites twice in a day.
+- **SELF's mirror is per model.** With SELF on, each `store_turn` appends the
+  ids it saved to `self_facts.jsonl` beside the graphs (a fact records its
+  client, not its model); the handoff's mirror counts only that model's
+  progress facts, and adds how many pendings its facts closed automatically
+  came back. An episode now comes back at similarity 0.45, not 0.55: the
+  first two real episodes were missed at 0.547 and 0.531 by the messages they
+  are about, unrelated ones scored 0.19-0.27.
+- **`bench/self_ab.py`: SELF with and without.** The same model answers each
+  task of `self_ab_tasks.json` with the SELF lines the live recall gives and
+  without them; a judge call checks the answer against what was right.
 - **SELF, phase 1 (off by default): the model's own notes.** With a file
   `self.flag` in the graphs folder (empty = every model, else one model id per
   line), each model version gets a context `self/<model>`: a portrait (at most
