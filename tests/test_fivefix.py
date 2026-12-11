@@ -104,6 +104,39 @@ class TestCosineMetric:
         for kw, sim in res:
             assert -1.0001 <= sim <= 1.0001, f"cosine out of range: {kw}={sim}"
 
+    def test_a_vector_of_another_width_is_embedded_again(self):
+        """2026-12-11: a 768 vector against a 384 query was truncated, a cosine
+        over half a vector. Another width is another model: stale."""
+        _srv.TURSO_ENGINE = False
+        g = _graph(["fastapi", "redis"])
+        g.nodes[0].vector = [0.3] * 768
+        res = dict(_srv._search_embeddings(["fastapi"], top_n=8, graph=g))
+        assert len(g.nodes[0].vector) == 384 and "fastapi" in res, res
+
+    def test_the_neutral_check_skips_another_width(self, monkeypatch):
+        from neuron import search
+        from neuron.models import pack_vector
+        monkeypatch.setattr(search, "CROSS_NEUTRAL_MARGIN", 0.15)
+        monkeypatch.setattr(search, "_neutral_vecs", [[0.05] * 384])
+        assert search._neutral_sim(pack_vector([0.05] * 768)) == 1.0, "not comparable: dropped"
+        assert search._neutral_sim(pack_vector([0.05] * 384)) < 1.0
+
+
+# ── cross links survive a corrupt file ─────────────────────────────────────────
+
+def test_a_corrupt_cross_links_file_is_kept_aside(tmp_path):
+    """2026-12-11: an unreadable _cross_links.json loaded as empty, and the
+    next save overwrote it. Now it is moved aside, and a save is atomic."""
+    from neuron.registry import GraphRegistry
+    bad = tmp_path / "_cross_links.json"
+    bad.write_text('[{"source_ctx": "a", ', encoding="utf-8")
+    reg = GraphRegistry(str(tmp_path))
+    assert reg._cross_links == []
+    assert (tmp_path / "_cross_links.json.corrupt").read_text(encoding="utf-8").startswith("[{")
+    reg._save_cross_links()
+    assert json.loads(bad.read_text(encoding="utf-8")) == []
+    assert not list(tmp_path.glob("*.tmp")), "the temp file is renamed, not left behind"
+
 
 # ── the seed stays out of search ──────────────────────────────────────────────
 

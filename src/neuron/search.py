@@ -292,20 +292,17 @@ def _search_embeddings(
     q_norm = float(np.sqrt(qv @ qv)) or 1.0
     scores: list[tuple[str, float]] = []
     for nd in g.nodes:
-        if nd.vector is None:
+        # A vector of another width is another model's: stale, embedded again.
+        # Until 2026-12-11 it was truncated, a cosine over half a vector.
+        if nd.vector is None or len(nd.vector) != len(qv):
             nd.vector = s._get_embedding(nd.keyword)
             g.mark_vector_dirty(nd.keyword)
         v = nd.vector
         # length check, not truthiness — numpy arrays raise on `not v`
-        if v is None or len(v) == 0:
+        if v is None or len(v) != len(qv):
             continue
         vv = np.asarray(v, dtype=np.float64)
-        if vv.shape != qv.shape:     # zip used to truncate a mismatched vector; keep that
-            n = min(len(vv), len(qv))
-            vv, qq = vv[:n], qv[:n]
-        else:
-            qq = qv
-        dot = float(qq @ vv)
+        dot = float(qv @ vv)
         denom = q_norm * (float(np.sqrt(vv @ vv)) or 1.0)
         sim = dot / denom - hub_penalty(excess, nd.keyword)
         # Same floor as the Turso tier (T78): the fallback used `sim > 0`, so
@@ -977,7 +974,9 @@ def _neutral_sim(blob) -> float:
     if not _neutral_vecs:
         _neutral_vecs.extend(_get_embedding(p) for p in _NEUTRAL_PHRASES)
     v = unpack_vector(bytes(blob))
-    return max(sum(a * b for a, b in zip(v, n)) for n in _neutral_vecs)
+    # Another width is another model: not comparable, so as close as can be
+    # (the concept is dropped), never a cosine over a truncated vector.
+    return max((sum(a * b for a, b in zip(v, n)) for n in _neutral_vecs if len(n) == len(v)), default=1.0)
 
 
 def cross_context_matches(query_vec, active_ctx: str, graphs_dir: str,

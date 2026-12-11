@@ -446,92 +446,19 @@ class GraphRegistry:
                 with open(self._cross_db, encoding="utf-8") as f:
                     for item in json.load(f):
                         self._cross_links.append(CrossLink(**item))
-            except (json.JSONDecodeError, KeyError, TypeError):
+            except (json.JSONDecodeError, KeyError, TypeError) as e:
+                # Kept aside, never overwritten (2026-12-11): the next save used
+                # to replace an unreadable file with an empty list, silently.
+                bad = f"{self._cross_db}.corrupt"
+                os.replace(self._cross_db, bad)
+                log.warning("cross links unreadable (%s): moved to %s, starting empty", e, bad)
                 self._cross_links = []
 
     def _save_cross_links(self) -> None:
-        with open(self._cross_db, "w", encoding="utf-8") as f:
+        tmp = f"{self._cross_db}.{os.getpid()}.tmp"     # a torn write never replaces the file
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump([cl.__dict__ for cl in self._cross_links], f, indent=2, ensure_ascii=False)
-
-    # ------------------------------------------------------------------
-    # Reset
-    # ------------------------------------------------------------------
-
-    @staticmethod
-    def _unlink_db(db: str) -> None:
-        """Remove a SQLite DB and its WAL sidecars (Windows-safe).
-
-        Order matters on Windows: ``-shm`` and ``-wal`` may hold memory-mapped
-        locks on the parent ``.db`` — remove them *before* the main file.
-
-        On Windows, concurrent processes or WAL sidecars can briefly hold a
-        sharing lock even after Python's ``close()``.  We retry a few times
-        with a short backoff before giving up."""
-        import time as _time
-        for suffix in ("-shm", "-wal", ""):
-            path = db + suffix
-            for attempt in range(4):
-                try:
-                    if os.path.exists(path):
-                        os.remove(path)
-                    break
-                except PermissionError:
-                    if attempt < 3:
-                        _time.sleep(0.05 * (attempt + 1))
-                    # else: give up — caller can still proceed
-                except FileNotFoundError:
-                    break
-
-    def _delete_context_rows(self, contexts: list[str] | None) -> None:
-        """Delete a context's rows from the STORE, whatever the tier.
-        ``contexts=None`` = every context in the store (full reset).
-
-        On Turso Cloud the graph lives in the shared tables (connect ignores
-        the path): before 2026-08-25 reset only unlinked stale local files and
-        cleared memory — and the reload restarted IDENTICAL from the cloud,
-        answering "Graph reset." for a wipe that never happened. NB: if several
-        machines share the SAME DB via env, the full reset is shared too — that
-        is the tool's contract."""
-        conn = _db.connect(self._db_path(contexts[0] if contexts else "default"))
-        try:
-            marks = ",".join("?" * len(contexts)) if contexts else None
-            for table in ("episodes", "refs", "_graveyard", "node_vectors",
-                          "links", "nodes"):
-                sql = (f"DELETE FROM {table} WHERE context IN ({marks})"
-                       if contexts else f"DELETE FROM {table}")
-                try:
-                    conn.execute(sql, tuple(contexts) if contexts else ())
-                except Exception as e:  # noqa: BLE001 — tabella assente: prosegui
-                    log.debug("reset: skip %s: %s", table, e)
-            conn.commit()
-        finally:
-            try:
-                conn.close()
-            except Exception:  # noqa: BLE001
-                pass
-
-    def reset(self, context: str | None = None) -> None:
-        if context:
-            ctx = context.lower().strip("/")
-            if _db.REMOTE_TURSO:
-                self._delete_context_rows([ctx])
-            db = self._db_path(ctx)
-            if os.path.exists(db):
-                self._unlink_db(db)
-            self._graphs.pop(ctx, None)
-        else:
-            if _db.REMOTE_TURSO:
-                # Full reset: on the cloud tier the store IS the user's memory,
-                # sweep every context present, not just the loaded ones.
-                self._delete_context_rows(None)
-            for ctx in list(self._graphs):
-                db = self._db_path(ctx)
-                if os.path.exists(db):
-                    self._unlink_db(db)
-            self._graphs.clear()
-            self._cross_links.clear()
-            self._active = "default"
-            self.get("default")
+        os.replace(tmp, self._cross_db)
 
 
 def _name_words(name: str) -> list[str]:
