@@ -12,6 +12,13 @@
   model (`msgvecs_768.f16` for mpnet). Next release: a MAJOR.
 - **A tool deprecation policy** (`docs/RELEASING.md`): a tool or an argument
   is announced in a MINOR and removed only in the next MAJOR.
+- **Cross links survive a corrupt file.** An unreadable `_cross_links.json`
+  is moved to `_cross_links.json.corrupt` with a warning; it used to load
+  empty and be overwritten by the next save, which is now atomic.
+- **A vector of another width is embedded again**, not truncated: a cosine
+  over half a vector meant nothing. The neutral-phrase check skips it too.
+- **Removed: `GraphRegistry.reset`**, with no caller since 7.1.0, and blind to
+  the fact tables.
 - **SELF drafts the episode on a correction.** When a fix supersedes or a
   fact disputes an earlier one, the `[self]` invitation carries a ready
   `self_note` call: the corrected fact as what was expected, the correction as
