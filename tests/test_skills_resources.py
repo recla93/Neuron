@@ -79,12 +79,15 @@ def test_signpost_wired_into_init_options():
     assert "instructions=_build_signpost()" in inspect.getsource(srv.main)
 
 
-def test_loop_hint_appended_to_plaintext_but_not_json():
+def test_loop_hint_appended_to_plaintext_but_not_json(monkeypatch):
     """call_tool wrapper (E2.5b) nudges plain-text tool outputs back onto the
     loop, but must never corrupt a JSON payload (export/consolidate/...)."""
     pytest.importorskip("mcp")
     import json
+    from neuron import server
     from neuron.server import call_tool, _LOOP_HINT
+    # One hint per process: an earlier test's call must not have spent it.
+    monkeypatch.setattr(server, "_loop_hint_sent", False)
 
     reset = asyncio.run(call_tool("reset", {}))          # plain text -> gets the nudge
     assert reset[0].text.endswith(_LOOP_HINT)

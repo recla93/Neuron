@@ -1404,7 +1404,7 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
                             text=f"{head}\n{traceback.format_exc()}")]
     if (
         not _loop_hint_sent
-        and name not in ("pre_turn", "store_turn", "skill", "help")
+        and name not in ("pre_turn", "store_turn", "skill", "help", "pending")   # pending: the user's
         and len(result) == 1
         and result[0].type == "text"
         and result[0].text.lstrip()[:1] not in ("{", "[")  # don't corrupt JSON outputs (export/consolidate/...)
@@ -2743,6 +2743,24 @@ async def _tool_list_contexts(arguments: dict, ctx: str, g) -> list[TextContent]
     return [TextContent(type="text", text="\n".join(lines) or "No contexts found.")]
 
 
+async def _tool_pending(arguments: dict, ctx: str, g) -> list[TextContent]:
+    """pending(context): every open pending of a project, for the user (CLI and
+    control center, 2026-12-11; not announced to models): the session start's
+    order, then the ones it only counts, scheduled by their day, then external.
+    `project`, not `context`: the dispatcher opens a `context`, even a misspelt one."""
+    home = str(arguments.get("project") or ctx or _g.active).strip().lower().strip("/")
+    exists, alike = _context_known(home)
+    if not exists and home != INBOX_CONTEXT:
+        return [TextContent(type="text", text=f"context '{home}' does not exist"
+                            + (f"; did you mean {' or '.join(repr(a) for a in alike)}?" if alike else ""))]
+    shown, _ns, _ne, nxt = _plan_pending(_open_pending(home))
+    rest = sorted((f for f in _open_pending(home) if f not in shown),
+                  key=lambda f: (_waits(f) == "external", _due(f)))
+    lines = [_pending_line(f, nxt) for f in shown] + [
+        ("[external] " if _waits(f) == "external" else "") + _pending_line(f) for f in rest]
+    return [TextContent(type="text", text=f"{home}: {len(lines)} open\n" + "\n".join(lines))]
+
+
 _FACT_IDS = re.compile(r"#?([0-9a-f]{8})\b")
 
 
@@ -3355,6 +3373,7 @@ _HANDLERS = {
     "recall": _tool_recall,
     "merge": _tool_merge,
     "move_facts": _tool_move_facts,   # Gray Matter's ctx check only: not announced to models
+    "pending": _tool_pending,         # the user's review (CLI, control center): not announced
 }
 
 

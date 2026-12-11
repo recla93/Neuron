@@ -114,6 +114,17 @@ def test_pending_states_order_hide_and_count(S, monkeypatch):
     shown, *_ = S._plan_pending(S._open_pending("graymatter"), today="2999-12-20")
     assert any(f is sched for f in shown)                                  # due: back in the list
     assert "[due 20/12] Rerun" in S._pending_line(sched)
+    # pending (2026-12-11): the user's review lists all of them, the start's order first
+    monkeypatch.setattr(S, "_loop_hint_sent", False)
+    out = _call(S, "pending", {"project": "graymatter"})
+    assert "Neuron loop" not in out, "the model's hint is not the user's output"
+    rows = out.splitlines()
+    assert rows[0] == "graymatter: 6 open", out
+    assert rows[1].startswith("[next] Old ready task") and "[awaiting input] Ask" in rows[4], out
+    assert any(r.startswith("[due 20/12] Rerun") for r in rows[5:]), out
+    assert any(r.startswith("[external] Kafka") for r in rows[5:]), out
+    assert "pending" not in {t.name for t in asyncio.run(S.list_tools())}, "the user's, not the model's"
+    assert _call(S, "pending", {"project": "nowhere"}).startswith("context 'nowhere' does not exist")
 
 
 def test_a_fact_that_works_on_a_pending_takes_it(S, monkeypatch):

@@ -17,6 +17,10 @@
   empty and be overwritten by the next save, which is now atomic.
 - **A vector of another width is embedded again**, not truncated: a cosine
   over half a vector meant nothing. The neutral-phrase check skips it too.
+- **`pending(project)`, the user's review** (not announced to models): every
+  open pending of a context, in the session start's order, then the
+  scheduled ones by their day and the external ones, which the start only
+  counts. An unknown context is refused. `gray-matter pending` calls it.
 - **Removed: `GraphRegistry.reset`**, with no caller since 7.1.0, and blind to
   the fact tables.
 - **SELF drafts the episode on a correction.** When a fix supersedes or a
