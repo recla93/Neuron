@@ -461,10 +461,10 @@ _MSG_CACHE: dict = {}      # path -> (file size, float32 array)
 
 def _msg_path(folder: str, dim: int) -> str:
     """One file per model: MiniLM and granite are both 384-dim, and their spaces
-    must not mix (2026-12-08). mpnet keeps the name it had."""
-    from neuron.models import DEFAULT_EMBED_MODEL
+    must not mix (2026-12-08). mpnet keeps the name it had: the name is fixed per
+    model, not tied to the default, which moved to granite on 2026-12-11."""
     model = _S().NS_EMBED_MODEL
-    tail = "" if model == DEFAULT_EMBED_MODEL else "_" + re.sub(r"[^\w.-]", "_", model.rsplit("/", 1)[-1])
+    tail = "" if model.endswith("/paraphrase-multilingual-mpnet-base-v2") else "_" + re.sub(r"[^\w.-]", "_", model.rsplit("/", 1)[-1])
     return os.path.join(folder, f"msgvecs_{dim}{tail}.f16")
 
 

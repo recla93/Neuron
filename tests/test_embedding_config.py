@@ -21,13 +21,25 @@ if _src not in sys.path:
 
 # --- VECTOR_DIM via NS_EMBED_DIM (no heavy deps) ----------------------------
 
+_PIN = os.environ.get("NS_EMBED_MODEL")     # conftest's model, put back after a test moves it
+
+
+def _unpin(*mods):
+    if _PIN:
+        os.environ["NS_EMBED_MODEL"] = _PIN
+    else:
+        os.environ.pop("NS_EMBED_MODEL", None)
+    for mod in mods:
+        importlib.reload(mod)
+
+
 def test_vector_dim_follows_the_model():
-    """The width comes from the model (mpnet 768 by default since 2026-11-27;
-    MiniLM 384): choosing a model is enough, NS_EMBED_DIM only for another one."""
+    """The width comes from the model (granite 384 by default since 2026-12-11,
+    mpnet 768): choosing a model is enough, NS_EMBED_DIM only for another one."""
     import neuron.models as m
     os.environ.pop("NS_EMBED_DIM", None)
     try:
-        for model, dim in (("", 768), ("sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2", 384)):
+        for model, dim in (("", 384), ("sentence-transformers/paraphrase-multilingual-mpnet-base-v2", 768)):
             if model:
                 os.environ["NS_EMBED_MODEL"] = model
             else:
@@ -35,8 +47,7 @@ def test_vector_dim_follows_the_model():
             importlib.reload(m)
             assert m.VECTOR_DIM == dim, model
     finally:
-        os.environ.pop("NS_EMBED_MODEL", None)
-        importlib.reload(m)
+        _unpin(m)
 
 
 
@@ -105,16 +116,19 @@ def test_vector_dim_env_override():
 
 # --- NS_EMBED_MODEL selection + dim guard (need the server module) ----------
 
-def test_embed_model_default_is_multilingual_mpnet():
-    # ADR-001: multilingual (EN+IT); mpnet since 2026-11-27 (bench + blind check).
+def test_embed_model_default_is_granite():
+    # ADR-001: multilingual (EN+IT); granite since 2026-12-11, as the installers.
     pytest.importorskip("mcp")
     pytest.importorskip("fastembed")
     os.environ.pop("NS_EMBED_MODEL", None)
     import neuron.models as m
     import neuron.server as srv
-    importlib.reload(m)
-    importlib.reload(srv)
-    assert srv.NS_EMBED_MODEL == "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"
+    try:
+        importlib.reload(m)
+        importlib.reload(srv)
+        assert srv.NS_EMBED_MODEL == "ibm-granite/granite-embedding-97m-multilingual-r2"
+    finally:
+        _unpin(m, srv)
 
 
 def test_embed_model_env_override():
@@ -128,9 +142,7 @@ def test_embed_model_env_override():
         importlib.reload(srv)
         assert srv.NS_EMBED_MODEL == "intfloat/multilingual-e5-small"
     finally:
-        os.environ.pop("NS_EMBED_MODEL", None)
-        importlib.reload(m)
-        importlib.reload(srv)
+        _unpin(m, srv)
 
 
 def test_dim_mismatch_raises_clear_error(monkeypatch):
@@ -167,6 +179,8 @@ def test_message_store_is_per_model(monkeypatch, tmp_path):
         monkeypatch.setattr(srv, "NS_EMBED_MODEL", m)
         names.add(search._msg_path(str(tmp_path), 384))
     assert len(names) == 2
+    # granite became the default (2026-12-11): its file keeps the name it had
+    assert any(n.endswith("msgvecs_384_granite-embedding-97m-multilingual-r2.f16") for n in names), names
 
 
 def test_unsim_inverts_sim(monkeypatch):

@@ -21,6 +21,10 @@ if src not in sys.path:
 _STORE = tempfile.mkdtemp(prefix="neuron-tests-")
 os.environ["NS_GRAPHS_DIR"] = _STORE
 atexit.register(shutil.rmtree, _STORE, True)
+# The tests' fake vectors and thresholds are written on mpnet's cosine scale,
+# the one every model is mapped onto (models._sim). Granite became the default
+# on 2026-12-11; its mapping has its own tests in test_embedding_config.py.
+os.environ["NS_EMBED_MODEL"] = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"
 
 import pytest  # noqa: E402
 

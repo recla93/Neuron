@@ -1,6 +1,17 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **Breaking: the default embedding model is Granite R2.**
+  `DEFAULT_EMBED_MODEL` is `ibm-granite/granite-embedding-97m-multilingual-r2`
+  (384-dim), as the installers already picked on every PC since 2026-12-10.
+  A memory built with another model keeps it when its `.env` names it (every
+  installer writes it); one that runs without `NS_EMBED_MODEL` and was built
+  with mpnet now ignores its stored vectors: set
+  `NS_EMBED_MODEL=sentence-transformers/paraphrase-multilingual-mpnet-base-v2`
+  or run `scripts/reembed.py`. The message-vector file keeps its name per
+  model (`msgvecs_768.f16` for mpnet). Next release: a MAJOR.
+- **A tool deprecation policy** (`docs/RELEASING.md`): a tool or an argument
+  is announced in a MINOR and removed only in the next MAJOR.
 - **SELF drafts the episode on a correction.** When a fix supersedes or a
   fact disputes an earlier one, the `[self]` invitation carries a ready
   `self_note` call: the corrected fact as what was expected, the correction as

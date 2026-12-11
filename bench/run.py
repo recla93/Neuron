@@ -52,6 +52,9 @@ _TMP = tempfile.mkdtemp(prefix="neuron-bench-")
 # Before importing neuron: the graph dir, turns.jsonl and backups all follow it.
 os.environ["NS_GRAPHS_DIR"] = _TMP
 os.environ["NEURON_NO_DOTENV"] = "1"
+# The saved results are mpnet's: the gate compares code, not models. Granite
+# became the default on 2026-12-11; measure another model by setting it.
+os.environ.setdefault("NS_EMBED_MODEL", "sentence-transformers/paraphrase-multilingual-mpnet-base-v2")
 sys.path.insert(0, str(_HERE.parent / "src"))
 
 

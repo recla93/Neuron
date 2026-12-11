@@ -19,6 +19,18 @@ Bump the version in five places, in one commit (`chore(release): neuron X.Y.Z`):
 SemVer: PATCH = fixes only; MINOR = backward-compatible features; MAJOR = data
 or behaviour migrations (e.g. a new default embedding model).
 
+### Removing a tool or an argument
+
+Clients call the tools by name, and a model's instructions name them too: a
+removal breaks a session that nothing warned.
+
+1. **Announce it in a MINOR.** The tool keeps working; its description and the
+   CHANGELOG say `Deprecated: removed in X.0.0, use <replacement>`.
+2. **Remove it only in the next MAJOR**, never in a PATCH or a MINOR, with a
+   `Removed` line in the CHANGELOG naming the replacement.
+3. An argument follows the same steps. Until it is removed, a deprecated one is
+   still accepted and ignored or mapped, never refused.
+
 `GM_VERSION` in `neuron/install.ps1` and `neuron/install.sh` must equal Gray
 Matter's version in this tree. Touch it only when Gray Matter is released too.
 

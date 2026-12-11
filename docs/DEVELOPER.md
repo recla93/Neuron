@@ -139,16 +139,19 @@ vec = list(embedder.embed("database"))[0]  # 384-dim float32
 
 ### Embedding model (ADR-001)
 
-The model is configurable via **`NS_EMBED_MODEL`**. Default:
-`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (384-dim, multilingual) — covers
-EN **and IT** in one comparable space. English-only workload → set
-`NS_EMBED_MODEL=sentence-transformers/all-MiniLM-L6-v2` for a lighter model.
+The model is configurable via **`NS_EMBED_MODEL`**. Default (`models.DEFAULT_EMBED_MODEL`, and the
+installers' default on every PC): `ibm-granite/granite-embedding-97m-multilingual-r2` (384-dim,
+multilingual) — covers EN **and IT** in one comparable space, mpnet's useful facts with less
+noise at MiniLM's memory. The other choices:
 
-| model | dim | recall@3 | IT recall | ms/emb |
-|---|---|---|---|---|
-| `all-MiniLM-L6-v2` | 384 | 0.92 | 0.89 | 15.0 |
-| `paraphrase-multilingual-MiniLM-L12-v2` (default) | 384 | 1.00 | 1.00 | 6.9 |
+| model | dim | note |
+|---|---|---|
+| `ibm-granite/granite-embedding-97m-multilingual-r2` (default) | 384 | loaded from its own ONNX (`models.CUSTOM_ONNX`) |
+| `sentence-transformers/paraphrase-multilingual-mpnet-base-v2` | 768 | best recall, heaviest; the scale the thresholds are written on |
+| `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` | 384 | the light choice |
 
+Every similarity threshold is written on mpnet's cosine scale and carried to the active model's
+(`models._sim`); the tests pin mpnet in `tests/conftest.py` for that reason.
 Benchmark: `python scripts/bench_embed.py --k 3` (fixture `tests/fixtures/bench_pairs_en_it.jsonl`).
 
 **Vectors from different models are not comparable.** Changing `NS_EMBED_MODEL` requires re-embedding

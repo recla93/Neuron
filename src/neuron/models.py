@@ -141,11 +141,12 @@ def fact_age(f: dict, now: "float | None" = None) -> str:
 # past it is dropped from the store.
 EPISODES_PER_NODE = _env_int("NEURON_EPISODES_PER_NODE", 5)
 # The embedding model (its vectors must match the store's: vectors of different
-# models are not comparable — see load_sqlite). Default since 2026-11-27: the
-# multilingual mpnet, measured on the bench (recall.json 0.545 -> 0.636 with
-# K=3, procedures 0.60 -> 0.70, no expected fact lost) and blind on 30 real
-# messages (12 better, 5 worse); MiniLM-L12 stays the light second choice.
-DEFAULT_EMBED_MODEL      = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"
+# models are not comparable — see load_sqlite). Default since 2026-12-11: Granite
+# R2, already the installers' default on every PC since 2026-12-10 (mpnet's useful
+# facts with less noise, at MiniLM's memory). mpnet was the default from
+# 2026-11-27. A store saved with another model keeps it: the installers read
+# saved_embed_model, and a mismatch ignores the vectors, never rewrites them.
+DEFAULT_EMBED_MODEL      = "ibm-granite/granite-embedding-97m-multilingual-r2"
 EMBED_MODEL              = (os.environ.get("NS_EMBED_MODEL") or DEFAULT_EMBED_MODEL).strip()
 # Width of the known models, so choosing one is enough; NS_EMBED_DIM for another
 # (a mismatch raises on the first embedding, see search._get_embedding).
