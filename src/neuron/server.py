@@ -744,9 +744,11 @@ def _all_tools() -> list[Tool]:
                                 # No enum (2026-12-03): the client validates BEFORE the
                                 # handler, so one unknown kind ('detail', or 'pending'
                                 # against a cached older schema) lost the whole call,
-                                # 6 times. _parse_facts stores it as 'fact' with a note.
+                                # 6 times. _parse_facts drops it with a note (2026-12-12: no fallback bin).
                                 "kind": {"type": "string",
-                                         "description": "progress | decision | fix | fact | idea | user (who the user is, what they want) | habit (how they work) | procedure (steps of a task, in order, proven by an outcome) | pending (a thing left to do: shown at every session start until a fact closes it with supersedes=<its id>; concept 'blocker' puts it first; set waits_on/due). Where the work stands goes in store_turn(handoff=...), not in a fact"},
+                                         "description": "progress | decision | fix | fact | idea | user (who the user is, what they want) | habit (how they work) | procedure (steps of a task, in order, proven by an outcome) | measure (\"<what> on <data>: <result>\", one result per fact) | limit (\"When/If <condition>: <limit>\", needs `level`) | surprise (\"Expected <X>, got <Y>\", plus the cause if known) | pending (a thing left to do: shown at every session start until a fact closes it with supersedes=<its id>; concept 'blocker' puts it first; set waits_on/due). Where the work stands goes in store_turn(handoff=...), not in a fact"},
+                                "level": {"type": "string", "enum": ["hard", "soft"],
+                                          "description": "Limit only, required: hard (never to be crossed; do not propose to) | soft (can be changed, with a measure first)."},
                                 "waits_on": {"type": "string",
                                              "description": "Pending only: ready (default: can be done now) | in_progress (being worked on; "
                                                             "set by itself when a fact works on it) | awaiting_input "
@@ -784,13 +786,15 @@ def _all_tools() -> list[Tool]:
                                 "evidence": {"type": "string",
                                              "description": "Required for kind procedure: the outcome that proved the steps "
                                                             "(gate passed, smoke passed, user correction, commit id). "
-                                                            "Without it the fact is stored as kind fact."},
+                                                            "Without it the fact is dropped, with a note."},
                                 "link": {"type": "object",
                                          "description": "Optional: how this fact relates to an earlier one. "
                                                         "disputes = it corrects that fact (recall shows it beside it, ↳#id); "
                                                         "solves / failed_for = a solution that worked / did not, for that "
-                                                        "procedure (recall lists it under the procedure).",
-                                         "properties": {"type": {"type": "string", "enum": ["disputes", "solves", "failed_for"]},
+                                                        "procedure (recall lists it under the procedure). "
+                                                        "comes_from = it comes from that earlier fact (a progress from the idea it "
+                                                        "applied, a decision from the measure that drove it).",
+                                         "properties": {"type": {"type": "string", "enum": ["disputes", "solves", "failed_for", "comes_from"]},
                                                         "to": {"type": "string", "description": "the earlier fact's id"}},
                                          "required": ["type", "to"]},
                             },
@@ -1499,8 +1503,8 @@ def _parse_facts(arguments: dict, notes: list) -> list[dict]:
             continue
         kind = str(item.get("kind") or "fact").strip().lower()
         if kind not in FACT_KINDS:
-            notes.append(f"fact kind '{kind}' unknown → stored as 'fact' (use {'|'.join(FACT_KINDS)})")
-            kind = "fact"
+            notes.append(f"dropped fact of kind '{kind}': unknown (use {'|'.join(FACT_KINDS)})")
+            continue
         cs = item.get("concepts") or []
         cs = [str(c).strip() for c in (cs if isinstance(cs, list) else [cs]) if str(c).strip()]
         # A concept becomes a keyword of the turn, and one keyword the validator
@@ -1523,9 +1527,9 @@ def _parse_facts(arguments: dict, notes: list) -> list[dict]:
         if kind == "procedure":
             ev = " ".join(str(item.get("evidence") or "").split())[:EVIDENCE_MAX_CHARS]
             if len(ev) < 4:
-                notes.append("procedure without evidence → stored as 'fact': pass `evidence`, "
+                notes.append("dropped procedure without evidence: pass `evidence`, "
                              "the outcome that proved it (gate passed, smoke passed, user correction, commit)")
-                kind = "fact"
+                continue
             else:
                 text = f"{text.rstrip('.')}. Proven by: {ev}"
                 # The form a fresh model acted on right (2026-11-18 A/B): the
@@ -1535,6 +1539,12 @@ def _parse_facts(arguments: dict, notes: list) -> list[dict]:
                                  "<steps>. If <what you see>: <alternative> (proven/untried)')")
         link = item.get("link") if isinstance(item.get("link"), dict) else None
         state = _pending_state(item, notes) if kind == "pending" else []
+        if kind == "limit":
+            lv = str(item.get("level") or "").strip().lower()
+            if lv not in ("hard", "soft"):
+                notes.append("dropped limit without a valid `level`: pass hard | soft")
+                continue
+            state = [f"level:{lv}"]
         out.append({"kind": kind, "text": text, "concepts": cs[:5], "state": state,
                     "supersedes": item.get("supersedes"), "gist": str(item.get("gist") or ""),
                     "situation": str(item.get("situation") or ""), "link": link})
@@ -1795,6 +1805,8 @@ async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
         elif _sup and tg is not _pg and str(_sup).lstrip("#") in _pg.facts:
             # a fact of the project closes a pending: it stays here, the pending retires there
             _sup, _closes = None, str(_sup).lstrip("#")
+        if f["kind"] == "limit":      # its level, as a concept (like a pending's state)
+            cs = [*(cs or keywords), *f["state"]]
         rep = tg.add_fact(f["kind"], f["text"], cs or list(keywords), turn,
                           supersedes=_sup, gist=f.get("gist", ""), situation=f.get("situation", ""),
                           source=_author)
@@ -1870,6 +1882,8 @@ async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
                 _fact_notes.append(f"#{rep['id']} stored as plain progress, not a handoff: a new handoff "
                                    f"goes in store_turn(handoff=<where the work stands>); the current one is {' '.join('#' + o for o in olds)}")
         if f.get("link"):
+            _cf = str(f["link"].get("type")) == "comes_from"
+            _was = {x for x in _arc_outcomes(tg, rep["id"]) if _arc(tg, tg.facts[x])} if _cf else set()
             why = tg.add_fact_link(rep["id"], f["link"].get("to", ""), str(f["link"].get("type", "")))
             _fact_report[-1] += (f", {f['link'].get('type')} #{str(f['link'].get('to', '')).lstrip('#')}"
                                  if not why else "")
@@ -1877,6 +1891,9 @@ async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
                 _fact_notes.append(f"#{rep['id']} stored, not linked: {why}")
             else:
                 _used.add(str(f["link"]["to"]).lstrip("#"))   # linking to a fact is using it
+                for x in sorted(_arc_outcomes(tg, rep["id"]) - _was if _cf else ()):
+                    if _arc(tg, tg.facts[x]):
+                        _fact_notes.append(f"arc complete for #{x}")
         if _cur.foreign_language(f["text"]):     # kept: a fact is never lost for its language
             _fact_notes.append(f"#{rep['id']} stored; write facts in English, the memory's pivot "
                                "language, whatever the chat language")
@@ -2545,7 +2562,7 @@ def _outdated(g) -> frozenset:
     while the graph's facts do not change)."""
     if OUTDATED_AFTER <= 0:
         return frozenset()
-    prog = [f for f in g.facts.values() if f["status"] == "active" and f["kind"] == "progress"]
+    prog = [f for f in g.facts.values() if f["status"] == "active" and f["kind"] in ("progress", "measure")]
     key = (id(g), len(g.facts), len(prog))
     hit = _OUTDATED_CACHE.get(key)
     if hit is not None:
@@ -2553,12 +2570,52 @@ def _outdated(g) -> frozenset:
     concepts = {f["id"]: {g._norm(c) for c in f["concepts"]} for f in prog}
     when = {f["id"]: (f.get("created_at") or "", f["turn"] or 0) for f in prog}
     out = frozenset(f["id"] for f in prog
-                    if sum(1 for o in prog if when[o["id"]] > when[f["id"]]
+                    if sum(1 for o in prog if o["kind"] == f["kind"] and when[o["id"]] > when[f["id"]]
                            and concepts[o["id"]] & concepts[f["id"]]) >= OUTDATED_AFTER)
     if len(_OUTDATED_CACHE) > 64:
         _OUTDATED_CACHE.clear()
     _OUTDATED_CACHE[key] = out
     return out
+
+
+_ARC_ROLES = {"idea": "idea", "progress": "progress", "measure": "check", "surprise": "check", "limit": "check"}
+
+
+def _arc(g, x: dict) -> str:
+    """The arc of a decision or fix (2026-12-12), computed at read time, never
+    stored: walking back the comes_from links from `x` (src -> dst) must reach an
+    idea (hypothesis), a progress (action) and a measure, surprise or limit
+    (check). Returns "idea #a, progress #b, measure #c" (the newest of each
+    role), "" when incomplete."""
+    if x["kind"] not in ("decision", "fix"):
+        return ""
+    seen, todo, found = {x["id"]}, {x["id"]}, {}
+    for _ in range(6):                      # depth cap
+        todo = {d for s, d, k in g.fact_links if k == "comes_from" and s in todo and d not in seen
+                and g.facts.get(d, {}).get("status") == "active"}
+        seen |= todo
+        for d in todo:
+            f = g.facts[d]
+            role = _ARC_ROLES.get(f["kind"])
+            if role and (role not in found or (f.get("created_at") or "", f["turn"] or 0)
+                         > (found[role].get("created_at") or "", found[role]["turn"] or 0)):
+                found[role] = f
+        if not todo:
+            break
+    if len(found) < 3:
+        return ""
+    return ", ".join(f"{found[r]['kind']} #{found[r]['id']}" for r in ("idea", "progress", "check"))
+
+
+def _arc_outcomes(g, fid: str) -> set:
+    """Ids of the active decisions and fixes whose walk can pass through `fid`
+    (itself included): the ones a new comes_from link from `fid` can complete."""
+    seen, todo = {fid}, {fid}
+    for _ in range(6):
+        todo = {s for s, d, k in g.fact_links if k == "comes_from" and d in todo and s not in seen}
+        seen |= todo
+    return {i for i in seen if g.facts.get(i, {}).get("kind") in ("decision", "fix")
+            and g.facts[i]["status"] == "active"}
 
 
 def _fact_line(g, f, kw: str) -> str:
@@ -2576,6 +2633,9 @@ def _fact_line(g, f, kw: str) -> str:
         for i, (s, k) in enumerate(sorted(sols, key=rank), 1):
             state = "failed" if k == "failed_for" else "untried" if s["kind"] == "idea" else "proven"
             line += f" · {i}) {'✗ ' if state == 'failed' else ''}{_said(s)} [{state} #{s['id']}]"
+    arc = _arc(g, f)
+    if arc:
+        line += f" · arc: {arc}"
     return line
 
 

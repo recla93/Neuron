@@ -156,7 +156,9 @@ neuron_store_turn(facts=[
 ```
 Kinds: `progress`, `decision`, `fix`, `fact`, `idea`, `user`, `habit`, `procedure`
 (the steps of a task, in order, once an outcome proved them: pass `evidence`,
-or it is stored as `fact`), `pending` (something left to do: shown first at the
+or it is dropped with a note), `measure` ("<what> on <data>: <result>", one
+result per fact), `limit` ("When/If <condition>: <limit>", with `level`: `hard` or
+`soft`), `surprise` ("Expected <X>, got <Y>", plus the cause if known), `pending` (something left to do: shown first at the
 project's next session start; close it with a fact that `supersedes` it).
 A pending says what it waits on with `waits_on`: `ready` (the default: it can be
 done now), `awaiting_input` (the user's decision or data), `scheduled` with
@@ -195,7 +197,11 @@ the next model does not propose it again.
 A fact can point to an earlier one with `link: {type, to}`: `disputes` (it
 corrects that fact; recall shows it beside it), `solves` / `failed_for` (a
 solution that worked / did not, for a procedure; recall lists it under the
-procedure, failed ones marked, so nobody retries them). A citation of `#id` in
+procedure, failed ones marked, so nobody retries them), `comes_from` (it comes
+from that earlier fact: a progress from the idea it applied, a decision from the
+measure that drove it; a decision or fix whose chain of `comes_from` reaches an
+idea, a progress and a measure, surprise or limit shows `arc: ...` in recall).
+An unknown kind is dropped with a note. A citation of `#id` in
 the text is only a mention.
 At the end of a block of work (a goal reached, the user stopping, before a
 long pause), pass `store_turn(handoff="<where the work stands>")`: 1-3 sentences

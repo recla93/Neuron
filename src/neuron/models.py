@@ -73,12 +73,16 @@ SLEEP_IDLE_SECONDS       = _env_int("NEURON_SLEEP_IDLE_SECONDS", 1800)     # 30 
 # append-only: an update is a new fact that supersedes the old one, and no
 # eviction, merge or orphan drop of a node deletes a fact (until 6.9 all four
 # did, with the per-node cap of 5).
-FACT_KINDS = ("progress", "decision", "fix", "fact", "idea", "user", "habit", "procedure", "pending")
+FACT_KINDS = ("progress", "decision", "fix", "fact", "idea", "user", "habit", "procedure", "pending",
+              "measure", "limit", "surprise")
 # Typed edges between facts (2026-11-18). A note found by "#id" in a text could
 # not tell a correction from a mention: 24 of 191 real recalls showed progress
 # facts as "notes". disputes: src corrects dst. solves / failed_for: src is a
-# solution that worked / did not for the procedure dst.
-FACT_LINK_TYPES = ("disputes", "solves", "failed_for")
+# solution that worked / did not for the procedure dst. comes_from (2026-12-12):
+# src is the newer fact, dst the earlier one it comes from (a progress from the
+# idea it applied, a decision from the measure that drove it); read from dst it
+# is "led_to".
+FACT_LINK_TYPES = ("disputes", "solves", "failed_for", "comes_from")
 # Advisory length the writer aims at: what governs an injection is pre_turn's
 # budget, so a fact past it is kept whole.
 EPISODE_MAX_CHARS = _env_int("NEURON_EPISODE_MAX_CHARS", 400)

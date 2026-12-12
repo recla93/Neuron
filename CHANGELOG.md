@@ -1,6 +1,20 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **Atomization, phase 1: kinds `measure`, `limit`, `surprise`** and the fact
+  link `comes_from` (src is the newer fact, dst the earlier one it comes from:
+  a progress from its idea, a decision from the measure that drove it). A
+  `limit` needs `level` (`hard` or `soft`), stored as the concept
+  `level:hard` / `level:soft`; without it the fact is dropped with a note.
+- **Breaking: an unknown kind and a procedure without `evidence` are dropped
+  with a note**, no longer stored as kind `fact`. The legacy `episode`
+  argument is unchanged.
+- **A `measure` goes outdated like a `progress`**: 3 newer measures sharing a
+  concept. Kinds are compared within themselves.
+- **The arc**, computed at read time and never stored: a decision or fix whose
+  `comes_from` chain reaches an idea, a progress and a measure, surprise or
+  limit shows `arc: idea #a, progress #b, measure #c` in recall, and
+  `store_turn` notes `arc complete for #id` when a link completes it.
 - **Breaking: the default embedding model is Granite R2.**
   `DEFAULT_EMBED_MODEL` is `ibm-granite/granite-embedding-97m-multilingual-r2`
   (384-dim), as the installers already picked on every PC since 2026-12-10.
